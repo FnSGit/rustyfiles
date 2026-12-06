@@ -197,6 +197,8 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     let field = NSTextField()
     let commandButton = IconButton(icon: "square-chevron-right", size: NSSize(width: 28, height: 28), iconSize: 15, tooltip: String(localized: "Go to a path"))
     let searchButton = IconButton(icon: "search", size: NSSize(width: 28, height: 28), iconSize: 15, tooltip: String(localized: "Filter this folder"))
+    let globe = IconButton(icon: "globe", size: NSSize(width: 28, height: 28), iconSize: 15, tooltip: String(localized: "Search everywhere"))
+    let dropdown = SuggestDropdown()
     private let divider = Divider()
 
     private(set) var mode: Mode = .breadcrumb
@@ -205,6 +207,18 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     var onFilter: ((String) -> Void)?
     /// Enter in the filter: the folder and every folder under it are searched.
     var onSearch: ((String) -> Void)?
+
+    /// The folder suggestions are looked in; nil: none.
+    var suggestRoot: (() -> URL?)?
+    /// A suggestion was chosen: open it (false) or show it in its folder (true).
+    var onPick: ((URL, Bool) -> Void)?
+    private(set) var searchEverywhere = false
+    private var query: NSMetadataQuery?
+    private var queryText = ""
+    private var observer: NSObjectProtocol?
+    private var poll: Timer?
+    private var generation = 0
+    private var lastCount = -1
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -224,8 +238,16 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             guard let self else { return }
             self.mode == .filter ? self.end() : self.begin(.filter)
         }
+        globe.tint = { $0.textSecondary }
+        globe.action = { [weak self] _ in
+            guard let self else { return }
+            self.searchEverywhere.toggle()
+            self.globe.isOn = self.searchEverywhere
+            self.scheduleSuggest()
+        }
+        dropdown.onPick = { [weak self] hit in self?.pick(hit, reveal: NSEvent.modifierFlags.contains(.control)) }
         breadcrumb.onEmptyClick = { [weak self] in self?.begin(.path) }
-        [breadcrumb, field, divider, commandButton, searchButton].forEach(addSubview)
+        [breadcrumb, field, divider, globe, commandButton, searchButton].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -241,7 +263,13 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         searchButton.frame = NSRect(x: right - 28, y: (h - 28) / 2, width: 28, height: 28)
         right -= 28
         commandButton.frame = NSRect(x: right - 28, y: (h - 28) / 2, width: 28, height: 28)
-        right -= 28 + 4
+        right -= 28
+        globe.isHidden = mode != .filter
+        if mode == .filter {
+            globe.frame = NSRect(x: right - 28, y: (h - 28) / 2, width: 28, height: 28)
+            right -= 28
+        }
+        right -= 4
         divider.frame = NSRect(x: right - 1, y: (h - 18) / 2, width: 1, height: 18)
         right -= 1 + 4 + 4
         let content = NSRect(x: 8, y: 0, width: max(right - 8, 0), height: h)
@@ -267,6 +295,8 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     }
 
     func begin(_ m: Mode) {
+        cancelQuery()
+        dropdown.hide()
         mode = m
         breadcrumb.isHidden = true
         field.isHidden = false
@@ -282,10 +312,15 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
         needsDisplay = true
+        globe.isOn = searchEverywhere
+        needsLayout = true
     }
 
     /// Back to the breadcrumb (a filter is cleared).
     func end() {
+        cancelQuery()
+        dropdown.hide()
+        needsLayout = true
         if mode == .filter { onFilter?("") }
         mode = .breadcrumb
         field.isHidden = true
@@ -295,13 +330,26 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         needsDisplay = true
     }
 
-    func controlTextDidChange(_ note: Notification) {
+    func textChanged() {
         if mode == .filter { onFilter?(field.stringValue) }
+        scheduleSuggest()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
+        case #selector(NSResponder.moveDown(_:)):
+            guard !dropdown.rows.isEmpty else { return false }
+            dropdown.selected = min(dropdown.selected + 1, dropdown.rows.count - 1)
+            return true
+        case #selector(NSResponder.moveUp(_:)):
+            guard !dropdown.rows.isEmpty else { return false }
+            dropdown.selected = max(dropdown.selected - 1, 0)
+            return true
         case #selector(NSResponder.insertNewline(_:)):
+            if dropdown.selected >= 0, dropdown.rows.indices.contains(dropdown.selected) {
+                pick(dropdown.rows[dropdown.selected], reveal: NSEvent.modifierFlags.contains(.control))
+                return true
+            }
             if mode == .path {
                 let text = field.stringValue
                 end()
@@ -318,6 +366,11 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             }
             return true
         case #selector(NSResponder.cancelOperation(_:)):
+            if !dropdown.rows.isEmpty {
+                cancelQuery()
+                dropdown.hide()
+                return true
+            }
             end()
             return true
         default:
@@ -326,7 +379,111 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ note: Notification) {
+        cancelQuery()
+        dropdown.hide()
+        needsLayout = true
         if mode == .path { end() }
+    }
+
+    private func scheduleSuggest() {
+        generation += 1
+        let generation = self.generation
+        cancelQuery()
+        dropdown.hide()
+        guard mode == .filter, AppSettings.searchSuggestions, let predicate = SearchSuggest.predicate(field.stringValue) else { return }
+        // every keystroke waits a moment: a fast typist asks once, not once a letter
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.generation == generation, self.mode == .filter else { return }
+                self.startQuery(predicate)
+            }
+        }
+    }
+
+    private func startQuery(_ predicate: NSPredicate) {
+        let q = NSMetadataQuery()
+        q.predicate = predicate
+        q.notificationBatchingInterval = 0
+        if searchEverywhere {
+            q.searchScopes = [NSMetadataQueryLocalComputerScope]
+        } else {
+            // a scope that is not a folder on disk makes the query never finish
+            var isDir: ObjCBool = false
+            guard let root = suggestRoot?(), FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue else { return }
+            q.searchScopes = [root.path]
+        }
+        queryText = field.stringValue
+        query = q
+        lastCount = -1
+        observer = NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering, object: q, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, let q = note.object as? NSMetadataQuery else { return }
+                self.finished(q)
+            }
+        }
+        q.start()
+        // rows are shown while the index is still gathering, not only when it is done
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let q = self.query else { return }
+                self.refresh(q)
+            }
+        }
+        poll = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func refresh(_ q: NSMetadataQuery) {
+        guard query === q, mode == .filter else { return }
+        let n = min(q.resultCount, SearchSuggest.maxCandidates)
+        if q.isGathering, n == lastCount { return }
+        lastCount = n
+        var seen = Set<String>()
+        var hits: [SearchSuggest.Hit] = []
+        for i in 0..<n {
+            guard let item = q.result(at: i) as? NSMetadataItem, let path = item.value(forAttribute: NSMetadataItemPathKey) as? String,
+                  seen.insert(path).inserted
+            else { continue }
+            hits.append(SearchSuggest.Hit(url: URL(fileURLWithPath: path), isDir: false, lastUsed: item.value(forAttribute: "kMDItemLastUsedDate") as? Date))
+        }
+        // the folders visited before are candidates too, whatever the index gave (and when it gave nothing)
+        let folders = FolderHistory.folders
+        for e in folders where !seen.contains(e.path) && SearchSuggest.nameScore(URL(fileURLWithPath: e.path).lastPathComponent, queryText) != nil {
+            hits.append(SearchSuggest.Hit(url: URL(fileURLWithPath: e.path), isDir: true, lastUsed: Date(timeIntervalSince1970: e.last)))
+        }
+        let history = Dictionary(folders.map { ($0.path, FolderHistory.weight($0)) }, uniquingKeysWith: { a, _ in a })
+        let rows = SearchSuggest.rank(hits, query: queryText, history: history).compactMap { hit -> SearchSuggest.Hit? in
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: hit.url.path, isDirectory: &isDir) else { return nil }
+            return SearchSuggest.Hit(url: hit.url, isDir: isDir.boolValue, lastUsed: hit.lastUsed)
+        }
+        dropdown.rows = rows
+        dropdown.selected = -1
+    }
+
+    private func finished(_ q: NSMetadataQuery) {
+        guard query === q else { return }
+        q.disableUpdates()
+        poll?.invalidate()
+        poll = nil
+        lastCount = -1
+        refresh(q)
+    }
+
+    private func cancelQuery() {
+        query?.stop()
+        query = nil
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        poll?.invalidate()
+        poll = nil
+        lastCount = -1
+    }
+
+    private func pick(_ hit: SearchSuggest.Hit, reveal: Bool) {
+        cancelQuery()
+        dropdown.hide()
+        onPick?(hit.url, reveal)
     }
 }
 

@@ -230,6 +230,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         applyMaterial()
         applyScale()
         [sidebar, handle, leftList.card, rightList.card, leftPath, rightPath, paneDivider, navBar, bookmarksBar, titleBar].forEach(root.addSubview)
+        // the search box's suggestions, last so they draw over every bar and card
+        root.addSubview(navBar.omnibar.dropdown)
         bookmarksBar.onOpen = { [weak self] url, newTab in
             if newTab { self?.openTab(url) } else { self?.navigate(to: url) }
         }
@@ -275,6 +277,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let b = root.bounds
         titleBar.frame = NSRect(x: 0, y: 0, width: b.width, height: Metrics.titleBarHeight)
         navBar.frame = NSRect(x: 0, y: Metrics.titleBarHeight, width: b.width, height: Metrics.navRowHeight)
+        // the search box's suggestions: under the pill, over the cards
+        let pill = navBar.omnibar
+        pill.dropdown.frame = NSRect(x: navBar.frame.minX + pill.frame.minX, y: navBar.frame.minY + pill.frame.maxY + 4, width: pill.frame.width, height: pill.dropdown.height)
         // Settings › Appearance › Bookmarks bar: under the address bar, across the window
         let bar = AppSettings.bookmarksBar ? BookmarksBar.height : 0
         bookmarksBar.isHidden = bar == 0
@@ -432,6 +437,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             self?.list.filter = text
             self?.list.commandBar.filter.isOn = !text.isEmpty
         }
+        omni.suggestRoot = { [weak self] in
+            guard let self else { return nil }
+            return self.tab.searchSpec?.root ?? (self.tab.url.isFileURL ? self.tab.url : FileManager.default.homeDirectoryForCurrentUser)
+        }
+        omni.onPick = { [weak self] url, reveal in self?.openSuggestion(url, reveal: reveal) }
+        omni.dropdown.onChange = { [weak self] in self?.root.needsLayout = true }
 
         sidebar.onSelect = { [weak self] item in
             guard let self else { return }
@@ -983,6 +994,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         navigate(to: BrowserTab.searchURL(root: root, query: q))
     }
 
+    /// A suggestion of the search box: a folder opens, a file opens with its program; ⌃Enter shows it in its folder.
+    func openSuggestion(_ url: URL, reveal: Bool) {
+        navBar.omnibar.end()
+        if reveal { return navigate(to: url.deletingLastPathComponent(), selecting: url.lastPathComponent) }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return }
+        if isDir.boolValue && !NSWorkspace.shared.isFilePackage(atPath: url.path) { navigate(to: url) } else { NSWorkspace.shared.open(url) }
+    }
+
     /// Starts the walk and shows what it finds as it finds it (four times a second).
     private func startSearch(_ t: BrowserTab, _ spec: (root: URL, query: String), id: Int) {
         t.search?.cancel()
@@ -1318,6 +1338,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         list.previewShown = true
         UserDefaults.standard.set(was, forKey: "previewShown")
         list.table.selectRowIndexes([row], byExtendingSelection: false)
+    }
+
+    /// Development aid (RF_DEMO_SUGGEST): the search box with `text` typed and its suggestions left open.
+    func demoSuggest(_ text: String) {
+        navBar.omnibar.begin(.filter)
+        navBar.omnibar.field.stringValue = text
+        navBar.omnibar.textChanged()
     }
 
     /// Development aid (RF_DEMO_MENU): opens the list's menu as a right-click would.

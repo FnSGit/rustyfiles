@@ -109,6 +109,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if parts.count > 1 { CommandPalette.demoType(parts[1]) }
             }
         }
+        // RF_DEMO_SUGGEST=<query> (development): the search box with that text typed and its suggestions out
+        if let text = ProcessInfo.processInfo.environment["RF_DEMO_SUGGEST"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.controllers.first?.demoSuggest(text) }
+        }
         if ProcessInfo.processInfo.environment["RF_DEMO_STATUS"] != nil {
             StatusCenter.demo()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in

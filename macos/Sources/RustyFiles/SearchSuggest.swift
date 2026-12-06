@@ -1,0 +1,143 @@
+import AppKit
+
+/// The folders and files the search box lists under itself while typing, from Spotlight
+/// (`NSMetadataQuery`, in process). macOS has no file-name index of its own, and a disk walk is
+/// the slow path Enter already uses, so nothing falls back to one: a folder Spotlight does not
+/// index gives no rows.
+@MainActor
+enum SearchSuggest {
+    /// Rows shown under the box.
+    static let maxRows = 10
+    /// Index hits read and ranked per query (about 10 ms); beyond this the pool is the index's own order.
+    static let maxCandidates = 2000
+    /// The shortest text worth asking Spotlight for.
+    static let minChars = 2
+
+    struct Hit {
+        let url: URL
+        let isDir: Bool
+        let lastUsed: Date?
+    }
+
+    /// What to ask Spotlight for `text`; nil when nothing should be asked.
+    static func predicate(_ text: String) -> NSPredicate? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let words = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard trimmed.count >= minChars, words.contains(where: { $0.count >= minChars }) else { return nil }
+        let each = words.map { NSPredicate(format: "kMDItemFSName CONTAINS[cd] %@", $0) }
+        // a compound predicate of one subpredicate makes NSMetadataQuery throw on start()
+        return each.count == 1 ? each[0] : NSCompoundPredicate(andPredicateWithSubpredicates: each)
+    }
+
+    /// How well `name` answers `query`; nil when it does not. Every word must be in the name.
+    static func nameScore(_ name: String, _ query: String) -> Int? {
+        let n = name.lowercased(), q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        if n == q { return 1000 }
+        if n.hasPrefix(q) { return 800 }
+        var worst = Int.max
+        for w in q.split(whereSeparator: \.isWhitespace) {
+            guard let s = CommandPalette.score(String(w), name) else { return nil }
+            worst = min(worst, s)
+        }
+        return worst == Int.max ? nil : worst
+    }
+
+    /// The points of a hit: name match, then how often its folder was visited, how lately it was
+    /// used, and how deep it lies (as rf-app's `search_files` weighs them).
+    static func points(name: String, query: String, depth: Int, lastUsed: Date?, history: Double, now: Date) -> Int? {
+        guard let base = nameScore(name, query) else { return nil }
+        var recency = 0
+        if let lastUsed {
+            // 120 points just used, down to nothing about half a year later
+            recency = Int((120 / (1 + max(0, now.timeIntervalSince(lastUsed)) / 86_400 / 14)).rounded())
+        }
+        let visits = Int(min(max(history, 0), 240).rounded())
+        return base + visits + recency - 4 * depth
+    }
+
+    /// The rows, best first, at most `maxRows`; equal points fall back to the path so the order never flickers.
+    static func rank(_ hits: [Hit], query: String, history: [String: Double], now: Date = Date()) -> [Hit] {
+        let scored = hits.compactMap { h -> (Int, String, Hit)? in
+            guard let p = points(name: h.url.lastPathComponent, query: query, depth: h.url.pathComponents.count, lastUsed: h.lastUsed, history: history[h.url.path] ?? 0, now: now) else { return nil }
+            return (p, h.url.path, h)
+        }
+        return scored.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.prefix(maxRows).map(\.2)
+    }
+}
+
+/// The list of `SearchSuggest` rows under the search box. It is added to the window's root, not
+/// to the pill: a subview outside the pill's bounds gets no mouse events, and a subview of the
+/// pill would be drawn under the bookmarks bar, a later sibling of the navigation row.
+@MainActor
+final class SuggestDropdown: HoverView {
+    static let rowHeight: CGFloat = 28
+    var rows: [SearchSuggest.Hit] = [] {
+        didSet {
+            isHidden = rows.isEmpty
+            needsDisplay = true
+            onChange?()
+        }
+    }
+    /// The highlighted row; -1: none.
+    var selected = -1 { didSet { needsDisplay = true } }
+    var onPick: ((SearchSuggest.Hit) -> Void)?
+    /// The rows changed: the window lays the list out again.
+    var onChange: (() -> Void)?
+
+    var height: CGFloat { rows.isEmpty ? 0 : CGFloat(rows.count) * Self.rowHeight + 8 }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func hide() {
+        rows = []
+        selected = -1
+    }
+
+    private func row(at point: NSPoint) -> Int? {
+        let i = Int((point.y - 4) / Self.rowHeight)
+        return rows.indices.contains(i) ? i : nil
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        selected = row(at: convert(event.locationInWindow, from: nil)) ?? -1
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let i = row(at: convert(event.locationInWindow, from: nil)) else { return }
+        onPick?(rows[i])
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let p = Palette.of(self)
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let box = NSBezierPath(roundedRect: r, xRadius: Metrics.radius, yRadius: Metrics.radius)
+        p.cardBg.setFill()
+        box.fill()
+        p.border.setStroke()
+        box.lineWidth = 1
+        box.stroke()
+        for (i, hit) in rows.enumerated() {
+            let y = 4 + CGFloat(i) * Self.rowHeight
+            if i == selected {
+                Draw.roundedRect(NSRect(x: 4, y: y, width: bounds.width - 8, height: Self.rowHeight), radius: Metrics.radiusSmall, fill: p.selection)
+            }
+            Draw.icon(hit.isDir ? "folder" : "file", in: NSRect(x: 10, y: y, width: 24, height: Self.rowHeight), size: 15, color: hit.isDir ? p.accent : p.textSecondary)
+            let name = hit.url.lastPathComponent
+            let nameW = min(Draw.textWidth(name, font: Metrics.textSm), bounds.width * 0.4)
+            Draw.text(name, in: NSRect(x: 40, y: y, width: nameW, height: Self.rowHeight), font: Metrics.textSm, color: p.text)
+            let x = 40 + nameW + 8
+            Draw.text((hit.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath,
+                      in: NSRect(x: x, y: y, width: max(bounds.width - 10 - x, 0), height: Self.rowHeight),
+                      font: Metrics.textXs, color: p.textSecondary, truncation: .byTruncatingMiddle)
+        }
+    }
+}

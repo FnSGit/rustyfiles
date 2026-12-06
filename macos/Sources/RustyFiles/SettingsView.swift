@@ -179,6 +179,11 @@ enum SettingsContent {
                     detail: String(localized: "⌘K also finds the folders you went to before; ⌘P lists only them."), icon: "clock",
                     control: .toggle(get: { AppSettings.paletteFolderHistory }, set: { AppSettings.paletteFolderHistory = $0 })),
                 .card(
+                    title: String(localized: "Suggestions under the search box"),
+                    detail: String(localized: "While typing in the search box, up to ten folders and files from Spotlight that match are listed. ↓ picks one, Enter opens it, ⌃Enter shows it in its folder."),
+                    icon: "search",
+                    control: .toggle(get: { AppSettings.searchSuggestions }, set: { AppSettings.searchSuggestions = $0 })),
+                .card(
                     title: String(localized: "Folder history"), detail: nil, icon: "eraser",
                     control: .buttons([(String(localized: "Clear"), { FolderHistory.clear() })])),
             ] + fileBehaviourRows()

@@ -56,11 +56,13 @@ enum FolderHistory {
         try? FileManager.default.removeItem(at: file)
     }
 
+    /// How much a folder's visits speak for it: more visits, and more recent, weigh more (the order `folders` is in).
+    static func weight(_ e: Entry, now: Double = Date().timeIntervalSince1970) -> Double { Double(e.visits).squareRoot() * 10 - (now - e.last) / 86_400 }
+
     /// The folders, most visited and most recent first; ones that are gone are left out.
     static var folders: [Entry] {
         let now = Date().timeIntervalSince1970
-        func score(_ e: Entry) -> Double { Double(e.visits).squareRoot() * 10 - (now - e.last) / 86_400 }
-        return entries.filter { FileManager.default.fileExists(atPath: $0.path) }.sorted { score($0) > score($1) }
+        return entries.filter { FileManager.default.fileExists(atPath: $0.path) }.sorted { weight($0, now: now) > weight($1, now: now) }
     }
 }
 

@@ -120,6 +120,14 @@ extension AppSettings {
         store(Array(hidden).sorted(), "menuHidden")
     }
 
+    // MARK: Files › Search box
+
+    /// Typing in the search box lists matching folders and files under it (Spotlight). Off by default, as a new setting is.
+    static var searchSuggestions: Bool {
+        get { flag("searchSuggestions", false) }
+        set { store(newValue, "searchSuggestions") }
+    }
+
     // MARK: Files › View
 
     /// A check box before each name that adds the item to the selection or takes it away.

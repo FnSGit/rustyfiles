@@ -200,6 +200,54 @@ enum SelfTest {
             check(Palette.of(darkHost).dark, "darkAqua view resolves dark palette")
         }
 
+        // suggestions under the search box (SearchSuggest)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let hit = { (p: String, _ dir: Bool, _ daysAgo: Double?) in
+            SearchSuggest.Hit(url: URL(fileURLWithPath: p), isDir: dir, lastUsed: daysAgo.map { now.addingTimeInterval(-$0 * 86_400) })
+        }
+        let ranked = SearchSuggest.rank([
+            hit("/x/deep/deeper/deeper/folder_view.rs", false, nil),
+            hit("/x/folder", true, nil),
+            hit("/x/a/folder notes.txt", false, 60),
+        ], query: "folder", history: ["/x/folder": 50], now: now)
+        check(ranked.map(\.url.path) == ["/x/folder", "/x/a/folder notes.txt", "/x/deep/deeper/deeper/folder_view.rs"],
+              "suggestions: an often visited folder first, then a lately used file, then the deepest path (\(ranked.map(\.url.path)))")
+        check(SearchSuggest.predicate("a") == nil && SearchSuggest.predicate("a b") == nil && SearchSuggest.predicate("  ") == nil,
+              "suggestions: one character, two one-letter words and nothing ask Spotlight nothing")
+        check((SearchSuggest.predicate("fold rs") as? NSCompoundPredicate)?.subpredicates.count == 2,
+              "suggestions: two words are asked as one AND")
+        check(!(SearchSuggest.predicate("folder") is NSCompoundPredicate),
+              "suggestions: one word is a plain predicate (a compound of one makes NSMetadataQuery throw)")
+        check(SearchSuggest.nameScore("Report 2024.pdf", "2024") != nil && SearchSuggest.nameScore("Report 2024.pdf", "2025") == nil,
+              "suggestions: a word must be in the name")
+        check(SearchSuggest.rank([], query: "folder", history: [:], now: now).isEmpty, "suggestions: no hit, no row")
+        // the list's keys, through the pill's own field delegate: ↓/↑ stop at the ends, Esc closes
+        // the list first and Enter opens the highlighted row
+        let omni = OmnibarView()
+        let field = NSTextField()
+        let textView = NSTextView()
+        func key(_ selector: Selector) -> Bool { omni.control(field, textView: textView, doCommandBy: selector) }
+        check(!key(#selector(NSResponder.moveDown(_:))), "suggestions: ↓ with no row is the field's own")
+        omni.dropdown.rows = ranked
+        check(key(#selector(NSResponder.moveDown(_:))) && omni.dropdown.selected == 0, "suggestions: the first ↓ picks the first row")
+        for _ in 0..<20 { _ = key(#selector(NSResponder.moveDown(_:))) }
+        check(omni.dropdown.selected == ranked.count - 1, "suggestions: ↓ stops at the last row")
+        for _ in 0..<20 { _ = key(#selector(NSResponder.moveUp(_:))) }
+        check(omni.dropdown.selected == 0, "suggestions: ↑ stops at the first row")
+        var picked: URL?
+        omni.onPick = { url, _ in picked = url }
+        check(key(#selector(NSResponder.insertNewline(_:))) && picked == ranked[0].url, "suggestions: Enter opens the highlighted row (\(String(describing: picked)))")
+        check(omni.dropdown.rows.isEmpty, "suggestions: opening a row takes the list away")
+        omni.dropdown.rows = ranked
+        check(key(#selector(NSResponder.cancelOperation(_:))) && omni.dropdown.rows.isEmpty, "suggestions: Esc closes the list first")
+        check(key(#selector(NSResponder.cancelOperation(_:))) && omni.mode == .breadcrumb, "suggestions: a second Esc leaves the box")
+        let drop = SuggestDropdown()
+        check(drop.height == 0 && drop.isHidden, "suggestions: no rows, no height")
+        drop.rows = ranked
+        check(drop.height == CGFloat(ranked.count) * SuggestDropdown.rowHeight + 8, "suggestions: the height fits the rows")
+        drop.hide()
+        check(drop.rows.isEmpty && drop.selected == -1 && drop.isHidden, "suggestions: hiding the list takes its rows and highlight away")
+
         // 1. copy a file and a folder: both arrive whole
         Transfer(.copy, [a.appendingPathComponent("big.bin"), a.appendingPathComponent("folder")], into: b).start(window: nil) { made in
             check(made.count == 2, "copy reports two new items")
