@@ -134,6 +134,19 @@ enum PathSuggest {
         return scored.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.prefix(limit)
             .map { SearchSuggest.Hit(url: dir.appendingPathComponent($0.1), isDir: true, lastUsed: nil) }
     }
+
+    /// The rows for what is typed: when the text names a folder, that folder's own subfolders;
+    /// otherwise the subfolders of the folder before the last "/" that the rest matches. `base` is
+    /// the folder a text without a leading "/" is taken from.
+    static func rows(for text: String, base: String) -> [SearchSuggest.Hit] {
+        let named = text.hasPrefix("/") || text.hasPrefix("~") ? (text as NSString).expandingTildeInPath : base + "/" + text
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: named, isDirectory: &isDir), isDir.boolValue {
+            return rows(in: named, fragment: "")
+        }
+        let parts = split(text)
+        return rows(in: parts.parent.isEmpty ? base + "/" : parts.parent, fragment: parts.fragment)
+    }
 }
 
 /// The list of `SearchSuggest` rows under the search box. It is added to the window's root, not

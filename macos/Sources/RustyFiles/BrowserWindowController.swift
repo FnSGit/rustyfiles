@@ -443,6 +443,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             guard let self else { return nil }
             return self.tab.searchSpec?.root ?? (self.tab.url.isFileURL ? self.tab.url : FileManager.default.homeDirectoryForCurrentUser)
         }
+        // a path typed without a leading "/" is taken from the folder the tab is in
+        omni.pathBase = { [weak self] in
+            guard let self else { return nil }
+            return self.tab.url.isFileURL ? self.tab.url : nil
+        }
         omni.onPick = { [weak self] url, reveal in self?.openSuggestion(url, reveal: reveal) }
         omni.dropdown.onChange = { [weak self] in self?.root.needsLayout = true }
         // 丙: the folder's own list is asked first; the panel is for what it does not have

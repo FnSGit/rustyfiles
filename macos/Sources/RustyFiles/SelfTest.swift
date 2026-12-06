@@ -318,6 +318,28 @@ enum SelfTest {
         foldered.currentPath = "/Users/x/projects"
         foldered.begin(.path)
         check(foldered.field.stringValue == "/Users/x/projects", "suggestions: a folder's path is edited as it is")
+        // path mode: the box lists the subfolders of what stands before the last slash
+        let pathBox = OmnibarView()
+        pathBox.pathBase = { URL(fileURLWithPath: home) }
+        pathBox.begin(.path)
+        check(!pathBox.pathRows().isEmpty && pathBox.pathRows().allSatisfy { $0.url.deletingLastPathComponent().path == home },
+              "path: the box opens on the subfolders of the folder it holds (\(pathBox.pathRows().count) rows)")
+        pathBox.field.stringValue = home + "/fe"
+        check(pathBox.pathRows().allSatisfy { $0.url.deletingLastPathComponent().path == home },
+              "path: typing after the slash still lists that folder's subfolders")
+        // a relative path lists the folder the tab is in
+        let relative = OmnibarView()
+        relative.pathBase = { URL(fileURLWithPath: home) }
+        relative.begin(.path)
+        relative.field.stringValue = ""
+        check(relative.pathRows().allSatisfy { $0.url.deletingLastPathComponent().path == home },
+              "path: a box with no slash lists the current folder's subfolders")
+        // the path box never asks Spotlight
+        let quiet = OmnibarView()
+        quiet.begin(.path)
+        quiet.field.stringValue = home + "/"
+        quiet.listPaths()
+        check(quiet.wantsSuggest(text: home + "/", localRows: 0) == nil, "path: the path box asks nothing of Spotlight")
         gated.begin(.filter)
         gated.field.stringValue = "folder"
         gated.dropdown.rows = ranked

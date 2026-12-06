@@ -212,6 +212,8 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     var suggestRoot: (() -> URL?)?
     /// A suggestion was chosen: open it (false) or show it in its folder (true).
     var onPick: ((URL, Bool) -> Void)?
+    /// The folder a path typed without a leading "/" is taken from; nil: the home folder.
+    var pathBase: (() -> URL?)?
     /// The rows the folder shows for the text typed: an empty list means the panel is worth asking.
     var localRows: (() -> Int)?
     /// Whether ⌃ is held: a suggestion is then shown in its folder rather than opened. A closure so a
@@ -314,6 +316,7 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             field.placeholderString = String(localized: "Filter by name · Enter searches subfolders")
             field.stringValue = ""
         }
+        if m == .path { listPaths() }
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
         needsDisplay = true
@@ -342,8 +345,38 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     }
 
     func textChanged() {
+        if mode == .path { return listPaths() }
         if mode == .filter { onFilter?(field.stringValue) }
         scheduleSuggest()
+    }
+
+    /// Path mode: the subfolders of what stands before the last "/", for what follows it — and,
+    /// when the text already names a folder, that folder's own subfolders. Reading a folder is a
+    /// disk call, so it runs off the interface thread; a later keystroke's answer replaces an
+    /// earlier one's, and an answer for text that has changed since is dropped.
+    func listPaths() {
+        guard mode == .path else { return }
+        let text = field.stringValue
+        let base = (pathBase?() ?? FileManager.default.homeDirectoryForCurrentUser).path
+        generation += 1
+        let generation = self.generation
+        DispatchQueue.global(qos: .userInitiated).async {
+            let rows = PathSuggest.rows(for: text, base: base)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { [weak self] in
+                    guard let self, self.generation == generation, self.mode == .path else { return }
+                    self.dropdown.show(rows)
+                }
+            }
+        }
+    }
+
+    /// The rows the box should list for what is typed, read here and now: the disk part of
+    /// `listPaths()`, which runs it off the interface thread.
+    func pathRows() -> [SearchSuggest.Hit] {
+        guard mode == .path else { return [] }
+        let base = (pathBase?() ?? FileManager.default.homeDirectoryForCurrentUser).path
+        return PathSuggest.rows(for: field.stringValue, base: base)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
