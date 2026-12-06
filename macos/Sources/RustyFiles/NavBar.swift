@@ -214,6 +214,9 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     var onPick: ((URL, Bool) -> Void)?
     /// The rows the folder shows for the text typed: an empty list means the panel is worth asking.
     var localRows: (() -> Int)?
+    /// Whether ⌃ is held: a suggestion is then shown in its folder rather than opened. A closure so a
+    /// check can say it without a real keyboard.
+    var revealKey = { NSEvent.modifierFlags.contains(.control) }
     private(set) var searchEverywhere = false
     private var query: NSMetadataQuery?
     private var queryText = ""
@@ -351,11 +354,13 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             guard !dropdown.rows.isEmpty else { return false }
             dropdown.selected = max(dropdown.selected - 1, 0)
             return true
-        case #selector(NSResponder.insertNewline(_:)):
-            // as an IDE's completion: the panel lists what the folder does not have, so Enter takes
-            // the first row, and ↑ marks none (a second Enter then goes to the recursive search)
-            if dropdown.rows.indices.contains(dropdown.selected >= 0 ? dropdown.selected : 0) {
-                pick(dropdown.rows[dropdown.selected >= 0 ? dropdown.selected : 0], reveal: NSEvent.modifierFlags.contains(.control))
+        // ⌃Enter arrives as insertLineBreak (AppKit's key bindings), not insertNewline: both run this
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertLineBreak(_:)),
+             #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+            // a row picked with ↓/↑ or the mouse opens; with none picked Enter keeps its meaning and
+            // searches the subfolders (the approved design: habits do not change)
+            if dropdown.rows.indices.contains(dropdown.selected) {
+                pick(dropdown.rows[dropdown.selected], reveal: revealKey())
                 return true
             }
             if mode == .path {
@@ -363,9 +368,10 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
                 end()
                 onSubmitPath?(text)
             } else {
-                // Enter in the filter searches the subfolders too (Location::Search)
-                let text = field.stringValue
-                guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+                // Enter in the filter searches the subfolders too (Location::Search). Newlines are
+                // trimmed as well: a key the field did not take can leave one in the text
+                let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else {
                     window?.makeFirstResponder(nil)
                     return true
                 }
@@ -409,10 +415,10 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     }
 
     private func scheduleSuggest() {
-        generation += 1
-        let generation = self.generation
+        // cancelQuery bumps the generation too, so it goes first and this keystroke's number is taken after
         cancelQuery()
         dropdown.hide()
+        let generation = self.generation
         guard let predicate = wantsSuggest(text: field.stringValue, localRows: localRows?() ?? 0) else { return }
         // every keystroke waits a moment: a fast typist asks once, not once a letter
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
@@ -476,9 +482,12 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             hits.append(SearchSuggest.Hit(url: URL(fileURLWithPath: e.path), isDir: true, lastUsed: Date(timeIntervalSince1970: e.last)))
         }
         let history = Dictionary(folders.map { ($0.path, FolderHistory.weight($0)) }, uniquingKeysWith: { a, _ in a })
-        let rows = SearchSuggest.rank(hits, query: queryText, history: history).compactMap { hit -> SearchSuggest.Hit? in
+        // the ten live rows are found first, so a deleted folder in the history costs a place to nobody
+        let rows = SearchSuggest.rank(hits, query: queryText, history: history) { url in
+            FileManager.default.fileExists(atPath: url.path)
+        }.map { hit -> SearchSuggest.Hit in
             var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: hit.url.path, isDirectory: &isDir) else { return nil }
+            FileManager.default.fileExists(atPath: hit.url.path, isDirectory: &isDir)
             return SearchSuggest.Hit(url: hit.url, isDir: isDir.boolValue, lastUsed: hit.lastUsed)
         }
         dropdown.rows = rows
@@ -495,6 +504,8 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     }
 
     private func cancelQuery() {
+        // bumping the generation also stops a debounce that has not fired yet from starting a query
+        generation += 1
         query?.stop()
         query = nil
         if let observer { NotificationCenter.default.removeObserver(observer) }

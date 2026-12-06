@@ -212,6 +212,15 @@ enum SelfTest {
         ], query: "folder", history: ["/x/folder": 50], now: now)
         check(ranked.map(\.url.path) == ["/x/folder", "/x/a/folder notes.txt", "/x/deep/deeper/deeper/folder_view.rs"],
               "suggestions: an often visited folder first, then a lately used file, then the deepest path (\(ranked.map(\.url.path)))")
+        // a history entry whose folder is gone must not take a place a live hit could have: eleven
+        // candidates, the top one gone, and ten rows still come back (the 11th is not needed here,
+        // so this pins the skip rather than a top-up)
+        let stale = SearchSuggest.rank([
+            hit("/x/gone/folder", true, nil),
+            hit("/x/folder", true, nil),
+        ], query: "folder", history: ["/x/gone/folder": 240], now: now, exists: { $0.path != "/x/gone/folder" })
+        check(stale.map(\.url.path) == ["/x/folder"],
+              "suggestions: a gone folder is skipped, not shown and not left as a hole (\(stale.map(\.url.path)))")
         check(SearchSuggest.predicate("a") == nil && SearchSuggest.predicate("a b") == nil && SearchSuggest.predicate("  ") == nil,
               "suggestions: one character, two one-letter words and nothing ask Spotlight nothing")
         check((SearchSuggest.predicate("fold rs") as? NSCompoundPredicate)?.subpredicates.count == 2,
@@ -255,12 +264,42 @@ enum SelfTest {
         let field = NSTextField()
         let textView = NSTextView()
         func key(_ selector: Selector) -> Bool { omni.control(field, textView: textView, doCommandBy: selector) }
-        // Enter with the panel up takes the first row, as IDE completion does, without a ↓ first
+        // the approved design: Enter with nothing highlighted searches the subfolders, as before;
+        // only a row picked with ↓/↑ (or the mouse) is opened
         var opened: URL?
+        var searched: String?
         gated.onPick = { url, _ in opened = url }
+        gated.onSearch = { searched = $0 }
+        gated.field.stringValue = "folder"
         gated.dropdown.rows = ranked
-        check(gated.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:))) && opened == ranked[0].url,
-              "suggestions: Enter with the panel up takes the first row (\(String(describing: opened)))")
+        gated.dropdown.selected = -1
+        check(gated.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:))) && opened == nil && searched == "folder",
+              "suggestions: Enter with nothing highlighted searches the subfolders (\(String(describing: searched)))")
+        gated.begin(.filter)
+        gated.field.stringValue = "folder"
+        gated.dropdown.rows = ranked
+        gated.dropdown.selected = 1
+        check(gated.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:))) && opened == ranked[1].url,
+              "suggestions: Enter opens the highlighted row (\(String(describing: opened)))")
+        // ⌃Enter reaches the reveal path through the selector AppKit really sends for it
+        gated.begin(.filter)
+        gated.field.stringValue = "folder"
+        gated.dropdown.rows = ranked
+        gated.dropdown.selected = 1
+        var revealed: URL?
+        gated.revealKey = { true }
+        gated.onPick = { url, reveal in if reveal { revealed = url } }
+        check(gated.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertLineBreak(_:))) && revealed == ranked[1].url,
+              "suggestions: Ctrl+Enter (insertLineBreak) shows the highlighted row in its folder (\(String(describing: revealed)))")
+        gated.revealKey = { NSEvent.modifierFlags.contains(.control) }
+        // …and a line separator in the text must not turn the next Enter into a silent whole-tree search
+        gated.begin(.filter)
+        gated.field.stringValue = "folder\u{2028}"
+        var badSearch: String?
+        gated.onSearch = { badSearch = $0 }
+        gated.dropdown.rows = []
+        _ = gated.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        check(badSearch == "folder", "suggestions: a stray line separator is trimmed off the search (\(String(describing: badSearch)))")
         check(!key(#selector(NSResponder.moveDown(_:))), "suggestions: ↓ with no row is the field's own")
         omni.dropdown.rows = ranked
         check(key(#selector(NSResponder.moveDown(_:))) && omni.dropdown.selected == 0, "suggestions: the first ↓ picks the first row")

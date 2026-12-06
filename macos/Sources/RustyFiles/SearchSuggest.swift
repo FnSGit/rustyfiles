@@ -61,13 +61,24 @@ enum SearchSuggest {
         return base + visits + recency - 4 * depth
     }
 
-    /// The rows, best first, at most `maxRows`; equal points fall back to the path so the order never flickers.
-    static func rank(_ hits: [Hit], query: String, history: [String: Double], now: Date = Date()) -> [Hit] {
+    /// The rows, best first, at most `maxRows`; equal points fall back to the path so the order never
+    /// flickers. `exists` says whether a candidate is still there: it is asked while the rows are
+    /// taken, so the ten are ten live ones (a deleted folder in the visit history takes no place).
+    static func rank(
+        _ hits: [Hit], query: String, history: [String: Double], now: Date = Date(),
+        exists: (URL) -> Bool = { _ in true }
+    ) -> [Hit] {
         let scored = hits.compactMap { h -> (Int, String, Hit)? in
             guard let p = points(name: h.url.lastPathComponent, query: query, depth: h.url.pathComponents.count, lastUsed: h.lastUsed, history: history[h.url.path] ?? 0, now: now) else { return nil }
             return (p, h.url.path, h)
         }
-        return scored.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.prefix(maxRows).map(\.2)
+        var rows: [Hit] = []
+        for (_, _, h) in scored.sorted(by: { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }) {
+            guard exists(h.url) else { continue }
+            rows.append(h)
+            if rows.count == maxRows { break }
+        }
+        return rows
     }
 }
 

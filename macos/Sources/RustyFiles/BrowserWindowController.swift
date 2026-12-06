@@ -338,6 +338,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     func windowWillClose(_ notification: Notification) {
         tabs.forEach { $0.stopDiskScansInBothPanes() }
+        // the box's Spotlight query and its poll timer must not run on a closed window
+        navBar.omnibar.end()
         onClose?(self)
     }
 
@@ -890,6 +892,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         closedTabs.append(tabs[i].url)
         tabs[i].stopDiskScansInBothPanes()
         tabs.remove(at: i)
+        // the box was filtering the closed tab's folder: back to the breadcrumb first
+        navBar.omnibar.end()
         if i < active || active >= tabs.count { active = max(active - 1, 0) }
         showTab()
         refreshTabs()
