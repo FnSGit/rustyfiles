@@ -332,6 +332,27 @@ enum SelfTest {
         let relativeRows = PathSuggest.rows(for: "", base: home)
         check(relativeRows.allSatisfy { $0.url.deletingLastPathComponent().path == home },
               "path: a box with no slash lists the current folder's subfolders")
+        // a relative path with a slash is joined to the tab's folder, not to the process's own folder
+        let twoLevel = home + "/rf-path-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: twoLevel + "/sub/TAB-Subfolder", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: twoLevel) }
+        let joined = PathSuggest.rows(for: "sub/TAB", base: twoLevel)
+        check(joined.map(\.url.lastPathComponent) == ["TAB-Subfolder"],
+              "path: a relative path with a slash is joined to the tab's folder (\(joined.map(\.url.path)))")
+        // leading spaces are trimmed, as submitPath trims them
+        check(PathSuggest.rows(for: "  sub/TAB", base: twoLevel).map(\.url.lastPathComponent) == ["TAB-Subfolder"],
+              "path: a pasted leading space does not lose the path")
+        // hidden folders stay out of the first list unless the settings show them
+        let dots = twoLevel + "/.hidden-one"
+        try? FileManager.default.createDirectory(atPath: dots, withIntermediateDirectories: true)
+        check(!PathSuggest.rows(for: "", base: twoLevel).contains { $0.url.lastPathComponent.hasPrefix(".") },
+              "path: a folder hidden from the list is not offered either")
+        // the panel's name-only state must not leak into the search box's rows, which are assigned
+        // to `rows` directly (hide() is what sits between the two lists)
+        let shared = SuggestDropdown()
+        shared.show(PathSuggest.rows(in: twoLevel + "/", fragment: ""), nameOnly: true)
+        shared.hide()
+        check(!shared.nameOnly, "path: a later list drawn the search box's way keeps the parent path")
         // the path box never asks Spotlight
         let quiet = OmnibarView()
         quiet.begin(.path)

@@ -358,10 +358,11 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         guard mode == .path else { return }
         let text = field.stringValue
         let base = (pathBase?() ?? FileManager.default.homeDirectoryForCurrentUser).path
+        let showsHidden = AppSettings.showHidden
         generation += 1
         let generation = self.generation
         DispatchQueue.global(qos: .userInitiated).async {
-            let rows = PathSuggest.rows(for: text, base: base)
+            let rows = PathSuggest.rows(for: text, base: base, showsHidden: showsHidden)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { [weak self] in
                     guard let self, self.generation == generation, self.mode == .path else { return }

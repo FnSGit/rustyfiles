@@ -120,12 +120,15 @@ enum PathSuggest {
 
     /// The subfolders of `parent` (a path, "~" allowed) that `fragment` matches, best first; equal
     /// points fall back to the name, so the order never flickers. Only folders: a path is walked
-    /// into, not opened.
-    static func rows(in parent: String, fragment: String, limit: Int = maxRows) -> [SearchSuggest.Hit] {
+    /// into, not opened. `showsHidden` false leaves out the folders the list hides, unless what is
+    /// typed asks for them (".").
+    static func rows(in parent: String, fragment: String, limit: Int = maxRows, showsHidden: Bool = false) -> [SearchSuggest.Hit] {
         guard !parent.isEmpty else { return [] }
         let dir = URL(fileURLWithPath: (parent as NSString).expandingTildeInPath)
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
+        let wantsHidden = showsHidden || fragment.hasPrefix(".")
         let scored = names.compactMap { name -> (Int, String)? in
+            guard wantsHidden || !name.hasPrefix(".") else { return nil }
             guard let s = score(fragment, name) else { return nil }
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path, isDirectory: &isDir), isDir.boolValue else { return nil }
@@ -136,16 +139,22 @@ enum PathSuggest {
     }
 
     /// The rows for what is typed: when the text names a folder, that folder's own subfolders;
-    /// otherwise the subfolders of the folder before the last "/" that the rest matches. `base` is
-    /// the folder a text without a leading "/" is taken from.
-    static func rows(for text: String, base: String) -> [SearchSuggest.Hit] {
-        let named = text.hasPrefix("/") || text.hasPrefix("~") ? (text as NSString).expandingTildeInPath : base + "/" + text
+    /// otherwise the subfolders of the folder before the last "/" that the rest matches. A text
+    /// without a leading "/" is taken from `base`, as `submitPath` takes it from the tab's folder;
+    /// leading spaces are trimmed, as `submitPath` trims them.
+    static func rows(for text: String, base: String, showsHidden: Bool = false) -> [SearchSuggest.Hit] {
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        let absolute = typed.hasPrefix("/") || typed.hasPrefix("~")
+        let named = absolute ? (typed as NSString).expandingTildeInPath : base + "/" + typed
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: named, isDirectory: &isDir), isDir.boolValue {
-            return rows(in: named, fragment: "")
+            return rows(in: named, fragment: "", showsHidden: showsHidden)
         }
-        let parts = split(text)
-        return rows(in: parts.parent.isEmpty ? base + "/" : parts.parent, fragment: parts.fragment)
+        let parts = split(typed)
+        let parent = parts.parent.isEmpty || parts.parent.hasPrefix("/") || parts.parent.hasPrefix("~")
+            ? parts.parent
+            : base + "/" + parts.parent
+        return rows(in: parent.isEmpty ? base + "/" : parent, fragment: parts.fragment, showsHidden: showsHidden)
     }
 }
 
@@ -168,7 +177,7 @@ final class SuggestDropdown: HoverView {
     /// The rows changed: the window lays the list out again.
     var onChange: (() -> Void)?
     /// Whether a row leaves out the parent path (path mode's rows all share one).
-    private var nameOnly = false
+    private(set) var nameOnly = false
 
     var height: CGFloat { rows.isEmpty ? 0 : CGFloat(rows.count) * Self.rowHeight + 8 }
 
@@ -185,6 +194,9 @@ final class SuggestDropdown: HoverView {
     func hide() {
         rows = []
         selected = -1
+        // the search box fills `rows` directly, so the path list's own way of drawing must not
+        // outlive the path list
+        nameOnly = false
     }
 
     /// The rows to list, with nothing highlighted: a new list starts from its top. `nameOnly`
