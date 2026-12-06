@@ -230,6 +230,31 @@ enum SelfTest {
         check(SearchSuggest.nameScore("Report 2024.pdf", "2024") != nil && SearchSuggest.nameScore("Report 2024.pdf", "2025") == nil,
               "suggestions: a word must be in the name")
         check(SearchSuggest.rank([], query: "folder", history: [:], now: now).isEmpty, "suggestions: no hit, no row")
+        // path mode: the subfolders of what stands before the last "/", matched as a subsequence
+        check(PathSuggest.split("/Users/f").parent == "/Users/" && PathSuggest.split("/Users/f").fragment == "f",
+              "path: the parent is what ends with the last slash")
+        check(PathSuggest.split("/Users/").fragment == "" && PathSuggest.split("Doc").parent == "" && PathSuggest.split("Doc").fragment == "Doc",
+              "path: a trailing slash has nothing to match, a bare word has no parent")
+        check(PathSuggest.score("fen", "fengshuai") != nil && PathSuggest.score("fs", "fengshuai") != nil,
+              "path: letters in order match, however far apart")
+        check(PathSuggest.score("nf", "fengshuai") == nil && PathSuggest.score("x", "fengshuai") == nil,
+              "path: letters out of order do not match")
+        check(PathSuggest.score("fen", "fengshuai")! > PathSuggest.score("fs", "fengshuai")!,
+              "path: a run of letters beats scattered ones")
+        check(PathSuggest.score("", "fengshuai") == 0, "path: nothing typed matches every name equally")
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let homeRows = PathSuggest.rows(in: home + "/", fragment: "")
+        check(!homeRows.isEmpty && homeRows.allSatisfy(\.isDir) && homeRows.allSatisfy { $0.url.deletingLastPathComponent().path == home },
+              "path: a trailing slash lists the folder's own subfolders, files left out (\(homeRows.count) rows)")
+        check(PathSuggest.rows(in: home + "/", fragment: "zzzz").isEmpty, "path: no match, no row")
+        check(PathSuggest.rows(in: "/no/such/folder/", fragment: "").isEmpty, "path: a folder that cannot be read lists nothing")
+        check(PathSuggest.rows(in: "/", fragment: "", limit: 2).count <= 2, "path: at most `limit` rows")
+        // a name with a space and non-ASCII letters is listed as it is
+        let odd = NSTemporaryDirectory() + "/rf-path-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: odd + "/我的 项目", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: odd) }
+        check(PathSuggest.rows(in: odd + "/", fragment: "我的").map(\.url.lastPathComponent) == ["我的 项目"],
+              "path: a name with a space and non-ASCII letters is listed as it is")
         // typing must reach the box: AppKit only ever calls the delegate's own name for it
         let typing = OmnibarView()
         typing.begin(.filter)

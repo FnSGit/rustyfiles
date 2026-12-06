@@ -82,6 +82,60 @@ enum SearchSuggest {
     }
 }
 
+/// The subfolders of a folder, for the address box in path mode: what stands before the last "/"
+/// says which folder, what follows it says which of its subfolders. One read of the folder's names
+/// is all it takes, so nothing here asks Spotlight (a folder Spotlight does not index still lists).
+/// (Not `@MainActor`: it reads a folder and sorts names, so a default argument may use `maxRows`.)
+enum PathSuggest {
+    static let maxRows = 10
+
+    /// The folder named up to and including the last "/" (empty when there is none), and the rest.
+    static func split(_ text: String) -> (parent: String, fragment: String) {
+        guard let i = text.lastIndex(of: "/") else { return ("", text) }
+        return (String(text[...i]), String(text[text.index(after: i)...]))
+    }
+
+    /// How well `name` answers `fragment`: its letters in order, a run of them worth more than
+    /// scattered ones, a word's first letter worth more still, and the further into the name a
+    /// letter sits the less it is worth. nil: no match. 0: nothing typed.
+    static func score(_ fragment: String, _ name: String) -> Int? {
+        let f = Array(fragment.lowercased())
+        guard !f.isEmpty else { return 0 }
+        let chars = Array(name)
+        let n = Array(name.lowercased())
+        var fi = 0, score = 0, run = 0
+        for (i, c) in n.enumerated() {
+            guard fi < f.count, c == f[fi] else {
+                run = 0
+                continue
+            }
+            let before = i == 0 ? nil : chars[i - 1]
+            let wordStart = before == nil || !(before!.isLetter || before!.isNumber)
+            score += (run > 0 ? 12 : 6) + (wordStart ? 10 : 0) - (run == 0 ? i : 0)
+            run += 1
+            fi += 1
+        }
+        return fi == f.count ? score - n.count / 4 : nil
+    }
+
+    /// The subfolders of `parent` (a path, "~" allowed) that `fragment` matches, best first; equal
+    /// points fall back to the name, so the order never flickers. Only folders: a path is walked
+    /// into, not opened.
+    static func rows(in parent: String, fragment: String, limit: Int = maxRows) -> [SearchSuggest.Hit] {
+        guard !parent.isEmpty else { return [] }
+        let dir = URL(fileURLWithPath: (parent as NSString).expandingTildeInPath)
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
+        let scored = names.compactMap { name -> (Int, String)? in
+            guard let s = score(fragment, name) else { return nil }
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path, isDirectory: &isDir), isDir.boolValue else { return nil }
+            return (s, name)
+        }
+        return scored.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.prefix(limit)
+            .map { SearchSuggest.Hit(url: dir.appendingPathComponent($0.1), isDir: true, lastUsed: nil) }
+    }
+}
+
 /// The list of `SearchSuggest` rows under the search box. It is added to the window's root, not
 /// to the pill: a subview outside the pill's bounds gets no mouse events, and a subview of the
 /// pill would be drawn under the bookmarks bar, a later sibling of the navigation row.
