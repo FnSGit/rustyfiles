@@ -229,6 +229,10 @@ enum SelfTest {
         typing.field.stringValue = "folder"
         (typing as NSTextFieldDelegate).controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: typing.field))
         check(heard == "folder", "suggestions: typing reaches the box (heard \(String(describing: heard)))")
+        // 丙: the panel is for what the folder does not have; a local match stays in the list
+        check(SearchSuggest.shouldSuggest(localRows: 0, everywhere: false), "suggestions: an empty local list asks Spotlight")
+        check(!SearchSuggest.shouldSuggest(localRows: 3, everywhere: false), "suggestions: a local match keeps the panel shut")
+        check(SearchSuggest.shouldSuggest(localRows: 3, everywhere: true), "suggestions: the globe lists matches whatever the folder has")
         // the list's keys, through the pill's own field delegate: ↓/↑ stop at the ends, Esc closes
         // the list first and Enter opens the highlighted row
         let omni = OmnibarView()

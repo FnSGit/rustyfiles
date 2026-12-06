@@ -18,6 +18,12 @@ enum SearchSuggest {
         let isDir: Bool
         let lastUsed: Date?
     }
+    /// Whether the panel is worth asking Spotlight for: the folder has nothing to show for what was
+    /// typed, so the rows are where else it could be. The globe asks whatever the folder has.
+    static func shouldSuggest(localRows: Int, everywhere: Bool) -> Bool {
+        everywhere || localRows == 0
+    }
+
 
     /// What to ask Spotlight for `text`; nil when nothing should be asked.
     static func predicate(_ text: String) -> NSPredicate? {
