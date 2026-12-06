@@ -316,7 +316,7 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             field.placeholderString = String(localized: "Filter by name · Enter searches subfolders")
             field.stringValue = ""
         }
-        if m == .path { listPaths() }
+        if m == .path { listPaths(now: true) }
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
         needsDisplay = true
@@ -354,20 +354,32 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     /// when the text already names a folder, that folder's own subfolders. Reading a folder is a
     /// disk call, so it runs off the interface thread; a later keystroke's answer replaces an
     /// earlier one's, and an answer for text that has changed since is dropped.
-    func listPaths() {
+    ///
+    /// `now`: the two cases that expect the list at once (the box opening, Tab completing). A
+    /// typist waits the moment instead, so a fast one queues one read rather than one per letter.
+    func listPaths(now: Bool = false) {
         guard mode == .path else { return }
         let text = field.stringValue
         let base = (pathBase?() ?? FileManager.default.homeDirectoryForCurrentUser).path
         let showsHidden = AppSettings.showHidden
         generation += 1
         let generation = self.generation
-        DispatchQueue.global(qos: .userInitiated).async {
-            let rows = PathSuggest.rows(for: text, base: base, showsHidden: showsHidden)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { [weak self] in
-                    guard let self, self.generation == generation, self.mode == .path else { return }
-                    self.dropdown.show(rows, nameOnly: true)
+        func read() {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let rows = PathSuggest.rows(for: text, base: base, showsHidden: showsHidden)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { [weak self] in
+                        guard let self, self.generation == generation, self.mode == .path else { return }
+                        self.dropdown.show(rows, nameOnly: true)
+                    }
                 }
+            }
+        }
+        guard !now else { return read() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.generation == generation else { return }
+                read()
             }
         }
     }
@@ -380,7 +392,7 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         field.currentEditor()?.moveToEndOfDocument(nil)
         // the next level is a disk read away: until it lands the rows above must not stay pickable
         dropdown.hide()
-        listPaths()
+        listPaths(now: true)
         return true
     }
 
