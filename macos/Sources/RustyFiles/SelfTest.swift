@@ -233,6 +233,22 @@ enum SelfTest {
         check(SearchSuggest.shouldSuggest(localRows: 0, everywhere: false), "suggestions: an empty local list asks Spotlight")
         check(!SearchSuggest.shouldSuggest(localRows: 3, everywhere: false), "suggestions: a local match keeps the panel shut")
         check(SearchSuggest.shouldSuggest(localRows: 3, everywhere: true), "suggestions: the globe lists matches whatever the folder has")
+        // the gate wired to the box's own state: the setting, the text, the folder, the globe
+        let savedSetting = UserDefaults.standard.object(forKey: "searchSuggestions")
+        defer {
+            if let savedSetting { UserDefaults.standard.set(savedSetting, forKey: "searchSuggestions") }
+            else { UserDefaults.standard.removeObject(forKey: "searchSuggestions") }
+        }
+        let gated = OmnibarView()
+        gated.begin(.filter)
+        AppSettings.searchSuggestions = false
+        check(gated.wantsSuggest(text: "folder", localRows: 0) == nil, "suggestions: the setting off asks nothing")
+        AppSettings.searchSuggestions = true
+        check(gated.wantsSuggest(text: "f", localRows: 0) == nil, "suggestions: one character asks nothing")
+        check(gated.wantsSuggest(text: "folder", localRows: 4) == nil, "suggestions: a local match asks nothing")
+        check(gated.wantsSuggest(text: "folder", localRows: 0) != nil, "suggestions: an empty folder asks for that text")
+        gated.setEverywhere(true)
+        check(gated.wantsSuggest(text: "folder", localRows: 4) != nil, "suggestions: the globe asks despite a local match")
         // the list's keys, through the pill's own field delegate: ↓/↑ stop at the ends, Esc closes
         // the list first and Enter opens the highlighted row
         let omni = OmnibarView()

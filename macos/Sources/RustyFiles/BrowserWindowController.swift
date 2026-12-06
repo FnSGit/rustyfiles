@@ -443,6 +443,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         omni.onPick = { [weak self] url, reveal in self?.openSuggestion(url, reveal: reveal) }
         omni.dropdown.onChange = { [weak self] in self?.root.needsLayout = true }
+        // 丙: the folder's own list is asked first; the panel is for what it does not have
+        omni.localRows = { [weak self] in
+            guard let self else { return 0 }
+            return self.list.folder.map { Int($0.count()) } ?? 0
+        }
 
         sidebar.onSelect = { [weak self] item in
             guard let self else { return }

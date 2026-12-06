@@ -212,6 +212,8 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
     var suggestRoot: (() -> URL?)?
     /// A suggestion was chosen: open it (false) or show it in its folder (true).
     var onPick: ((URL, Bool) -> Void)?
+    /// The rows the folder shows for the text typed: an empty list means the panel is worth asking.
+    var localRows: (() -> Int)?
     private(set) var searchEverywhere = false
     private var query: NSMetadataQuery?
     private var queryText = ""
@@ -241,9 +243,7 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         globe.tint = { $0.textSecondary }
         globe.action = { [weak self] _ in
             guard let self else { return }
-            self.searchEverywhere.toggle()
-            self.globe.isOn = self.searchEverywhere
-            self.scheduleSuggest()
+            self.setEverywhere(!self.searchEverywhere)
         }
         dropdown.onPick = { [weak self] hit in self?.pick(hit, reveal: NSEvent.modifierFlags.contains(.control)) }
         breadcrumb.onEmptyClick = { [weak self] in self?.begin(.path) }
@@ -391,12 +391,27 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         if mode == .path { end() }
     }
 
+    /// What to ask Spotlight for, given what the folder already shows for the text typed; nil when
+    /// the panel stays shut. The folder's own list is the first place to look, so its rows decide.
+    func wantsSuggest(text: String, localRows: Int) -> NSPredicate? {
+        guard mode == .filter, AppSettings.searchSuggestions else { return nil }
+        guard SearchSuggest.shouldSuggest(localRows: localRows, everywhere: searchEverywhere) else { return nil }
+        return SearchSuggest.predicate(text)
+    }
+
+    /// The globe: the whole Mac instead of the open folder.
+    func setEverywhere(_ on: Bool) {
+        searchEverywhere = on
+        globe.isOn = on
+        scheduleSuggest()
+    }
+
     private func scheduleSuggest() {
         generation += 1
         let generation = self.generation
         cancelQuery()
         dropdown.hide()
-        guard mode == .filter, AppSettings.searchSuggestions, let predicate = SearchSuggest.predicate(field.stringValue) else { return }
+        guard let predicate = wantsSuggest(text: field.stringValue, localRows: localRows?() ?? 0) else { return }
         // every keystroke waits a moment: a fast typist asks once, not once a letter
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             MainActor.assumeIsolated {
