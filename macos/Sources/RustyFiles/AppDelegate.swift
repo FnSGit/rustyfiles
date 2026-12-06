@@ -117,6 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["RF_DEMO_PATH"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.controllers.first?.demoPath() }
         }
+        // RF_DEMO_PATH_TEXT=<text> (development): the path box with that text typed
+        if let text = ProcessInfo.processInfo.environment["RF_DEMO_PATH_TEXT"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.controllers.first?.demoPath(text) }
+        }
         if ProcessInfo.processInfo.environment["RF_DEMO_STATUS"] != nil {
             StatusCenter.demo()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in

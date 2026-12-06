@@ -365,7 +365,7 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { [weak self] in
                     guard let self, self.generation == generation, self.mode == .path else { return }
-                    self.dropdown.show(rows)
+                    self.dropdown.show(rows, nameOnly: true)
                 }
             }
         }

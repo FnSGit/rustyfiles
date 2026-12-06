@@ -1361,9 +1361,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         navBar.omnibar.textChanged()
     }
 
-    /// Development aid (RF_DEMO_PATH): the address box in path mode, as ⌘L opens it.
-    func demoPath() {
+    /// Development aid (RF_DEMO_PATH / RF_DEMO_PATH_TEXT): the address box in path mode, with `text`
+    /// typed when one is given.
+    func demoPath(_ text: String? = nil) {
         navBar.omnibar.begin(.path)
+        guard let text else { return }
+        navBar.omnibar.field.stringValue = text
+        navBar.omnibar.listPaths()
     }
 
     /// Development aid (RF_DEMO_MENU): opens the list's menu as a right-click would.

@@ -167,6 +167,8 @@ final class SuggestDropdown: HoverView {
     var onPick: ((SearchSuggest.Hit) -> Void)?
     /// The rows changed: the window lays the list out again.
     var onChange: (() -> Void)?
+    /// Whether a row leaves out the parent path (path mode's rows all share one).
+    private var nameOnly = false
 
     var height: CGFloat { rows.isEmpty ? 0 : CGFloat(rows.count) * Self.rowHeight + 8 }
 
@@ -185,9 +187,12 @@ final class SuggestDropdown: HoverView {
         selected = -1
     }
 
-    /// The rows to list, with nothing highlighted: a new list starts from its top.
-    func show(_ hits: [SearchSuggest.Hit]) {
+    /// The rows to list, with nothing highlighted: a new list starts from its top. `nameOnly`
+    /// leaves the parent path out — every row of a path list shares it, so it would only repeat
+    /// what the box already says.
+    func show(_ hits: [SearchSuggest.Hit], nameOnly: Bool = false) {
         selected = -1
+        self.nameOnly = nameOnly
         rows = hits
     }
 
@@ -221,9 +226,10 @@ final class SuggestDropdown: HoverView {
                 Draw.roundedRect(NSRect(x: 4, y: y, width: bounds.width - 8, height: Self.rowHeight), radius: Metrics.radiusSmall, fill: p.selection)
             }
             Draw.icon(hit.isDir ? "folder" : "file", in: NSRect(x: 10, y: y, width: 24, height: Self.rowHeight), size: 15, color: hit.isDir ? p.accent : p.textSecondary)
-            let name = hit.url.lastPathComponent
-            let nameW = min(Draw.textWidth(name, font: Metrics.textSm), bounds.width * 0.4)
+            let name = hit.url.lastPathComponent + (nameOnly ? "/" : "")
+            let nameW = min(Draw.textWidth(name, font: Metrics.textSm), bounds.width * (nameOnly ? 0.9 : 0.4))
             Draw.text(name, in: NSRect(x: 40, y: y, width: nameW, height: Self.rowHeight), font: Metrics.textSm, color: p.text)
+            guard !nameOnly else { continue }
             let x = 40 + nameW + 8
             Draw.text((hit.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath,
                       in: NSRect(x: x, y: y, width: max(bounds.width - 10 - x, 0), height: Self.rowHeight),
