@@ -377,6 +377,8 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         guard mode == .path, dropdown.rows.indices.contains(dropdown.selected) else { return false }
         field.stringValue = dropdown.rows[dropdown.selected].url.path + "/"
         field.currentEditor()?.moveToEndOfDocument(nil)
+        // the next level is a disk read away: until it lands the rows above must not stay pickable
+        dropdown.hide()
         listPaths()
         return true
     }
