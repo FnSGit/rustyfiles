@@ -371,13 +371,6 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         }
     }
 
-    /// The rows the box should list for what is typed, read here and now: the disk part of
-    /// `listPaths()`, which runs it off the interface thread.
-    func pathRows() -> [SearchSuggest.Hit] {
-        guard mode == .path else { return [] }
-        let base = (pathBase?() ?? FileManager.default.homeDirectoryForCurrentUser).path
-        return PathSuggest.rows(for: field.stringValue, base: base)
-    }
     /// Tab: the highlighted subfolder, with a slash so the next level can be typed. false: none
     /// highlighted, and the text is left as it is.
     func acceptPath() -> Bool {

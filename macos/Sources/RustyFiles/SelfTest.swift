@@ -320,21 +320,17 @@ enum SelfTest {
         foldered.currentPath = "/Users/x/projects"
         foldered.begin(.path)
         check(foldered.field.stringValue == "/Users/x/projects", "suggestions: a folder's path is edited as it is")
-        // path mode: the box lists the subfolders of what stands before the last slash
-        let pathBox = OmnibarView()
-        pathBox.pathBase = { URL(fileURLWithPath: home) }
-        pathBox.begin(.path)
-        check(!pathBox.pathRows().isEmpty && pathBox.pathRows().allSatisfy { $0.url.deletingLastPathComponent().path == home },
-              "path: the box opens on the subfolders of the folder it holds (\(pathBox.pathRows().count) rows)")
-        pathBox.field.stringValue = home + "/fe"
-        check(pathBox.pathRows().allSatisfy { $0.url.deletingLastPathComponent().path == home },
+        // path mode: the box lists the subfolders of what stands before the last slash, and of the
+        // folder itself when the text names one
+        let namedRows = PathSuggest.rows(for: home, base: home)
+        check(!namedRows.isEmpty && namedRows.allSatisfy { $0.url.deletingLastPathComponent().path == home },
+              "path: a text that names a folder lists that folder's own subfolders (\(namedRows.count) rows)")
+        let typedRows = PathSuggest.rows(for: home + "/fe", base: home)
+        check(typedRows.allSatisfy { $0.url.deletingLastPathComponent().path == home },
               "path: typing after the slash still lists that folder's subfolders")
         // a relative path lists the folder the tab is in
-        let relative = OmnibarView()
-        relative.pathBase = { URL(fileURLWithPath: home) }
-        relative.begin(.path)
-        relative.field.stringValue = ""
-        check(relative.pathRows().allSatisfy { $0.url.deletingLastPathComponent().path == home },
+        let relativeRows = PathSuggest.rows(for: "", base: home)
+        check(relativeRows.allSatisfy { $0.url.deletingLastPathComponent().path == home },
               "path: a box with no slash lists the current folder's subfolders")
         // the path box never asks Spotlight
         let quiet = OmnibarView()
@@ -347,23 +343,23 @@ enum SelfTest {
         completing.pathBase = { URL(fileURLWithPath: home) }
         completing.begin(.path)
         completing.field.stringValue = home + "/"
-        completing.dropdown.show(completing.pathRows())
+        completing.dropdown.show(PathSuggest.rows(for: home + "/", base: home))
         completing.dropdown.selected = 0
         let first = completing.dropdown.rows[0].url.path
         check(completing.acceptPath() && completing.field.stringValue == first + "/",
               "path: Tab completes to the folder with a slash, ready for the next level (\(completing.field.stringValue))")
-        check(completing.pathRows().allSatisfy { $0.url.deletingLastPathComponent().path == first },
-              "path: after Tab the list is the next level down (\(completing.pathRows().count) rows)")
+        check(PathSuggest.rows(for: completing.field.stringValue, base: home).allSatisfy { $0.url.deletingLastPathComponent().path == first },
+              "path: after Tab the list is the next level down")
         var submitted: String?
         completing.onSubmitPath = { submitted = $0 }
         completing.dropdown.selected = 0
         completing.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:)))
-        check(submitted == completing.field.stringValue, "path: Enter submits what is typed, not the highlighted row (\(String(describing: submitted)))")
+        check(submitted == first + "/", "path: Enter submits what is typed, not the highlighted row (\(String(describing: submitted)))")
         // Tab with nothing highlighted leaves the text alone and keeps the box's focus
         let bare = OmnibarView()
         bare.begin(.path)
         bare.field.stringValue = "/Us"
-        bare.dropdown.show(bare.pathRows())
+        bare.dropdown.show(PathSuggest.rows(for: "/Us", base: home))
         bare.dropdown.selected = -1
         check(!bare.acceptPath() && bare.field.stringValue == "/Us" && bare.mode == .path,
               "path: Tab with no row highlighted leaves the text alone")
