@@ -59,6 +59,12 @@ enum FolderHistory {
     /// How much a folder's visits speak for it: more visits, and more recent, weigh more (the order `folders` is in).
     static func weight(_ e: Entry, now: Double = Date().timeIntervalSince1970) -> Double { Double(e.visits).squareRoot() * 10 - (now - e.last) / 86_400 }
 
+    /// The visited folders without asking the disk whether each is still there: for ranking, where
+    /// only the rows that end up listed are checked (the suggestions run this on a timer).
+    static var ranked: [Entry] {
+        let now = Date().timeIntervalSince1970
+        return entries.sorted { weight($0, now: now) > weight($1, now: now) }
+    }
     /// The folders, most visited and most recent first; ones that are gone are left out.
     static var folders: [Entry] {
         let now = Date().timeIntervalSince1970

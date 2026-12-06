@@ -352,8 +352,10 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             dropdown.selected = max(dropdown.selected - 1, 0)
             return true
         case #selector(NSResponder.insertNewline(_:)):
-            if dropdown.selected >= 0, dropdown.rows.indices.contains(dropdown.selected) {
-                pick(dropdown.rows[dropdown.selected], reveal: NSEvent.modifierFlags.contains(.control))
+            // as an IDE's completion: the panel lists what the folder does not have, so Enter takes
+            // the first row, and ↑ marks none (a second Enter then goes to the recursive search)
+            if dropdown.rows.indices.contains(dropdown.selected >= 0 ? dropdown.selected : 0) {
+                pick(dropdown.rows[dropdown.selected >= 0 ? dropdown.selected : 0], reveal: NSEvent.modifierFlags.contains(.control))
                 return true
             }
             if mode == .path {
@@ -467,8 +469,9 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             else { continue }
             hits.append(SearchSuggest.Hit(url: URL(fileURLWithPath: path), isDir: false, lastUsed: item.value(forAttribute: "kMDItemLastUsedDate") as? Date))
         }
-        // the folders visited before are candidates too, whatever the index gave (and when it gave nothing)
-        let folders = FolderHistory.folders
+        // the folders visited before are candidates too, whatever the index gave (and when it gave
+        // nothing); the disk is asked only about the ten rows that end up listed, below
+        let folders = FolderHistory.ranked
         for e in folders where !seen.contains(e.path) && SearchSuggest.nameScore(URL(fileURLWithPath: e.path).lastPathComponent, queryText) != nil {
             hits.append(SearchSuggest.Hit(url: URL(fileURLWithPath: e.path), isDir: true, lastUsed: Date(timeIntervalSince1970: e.last)))
         }

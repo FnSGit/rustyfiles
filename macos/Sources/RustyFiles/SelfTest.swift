@@ -255,6 +255,12 @@ enum SelfTest {
         let field = NSTextField()
         let textView = NSTextView()
         func key(_ selector: Selector) -> Bool { omni.control(field, textView: textView, doCommandBy: selector) }
+        // Enter with the panel up takes the first row, as IDE completion does, without a ↓ first
+        var opened: URL?
+        gated.onPick = { url, _ in opened = url }
+        gated.dropdown.rows = ranked
+        check(gated.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:))) && opened == ranked[0].url,
+              "suggestions: Enter with the panel up takes the first row (\(String(describing: opened)))")
         check(!key(#selector(NSResponder.moveDown(_:))), "suggestions: ↓ with no row is the field's own")
         omni.dropdown.rows = ranked
         check(key(#selector(NSResponder.moveDown(_:))) && omni.dropdown.selected == 0, "suggestions: the first ↓ picks the first row")
