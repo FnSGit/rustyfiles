@@ -255,6 +255,14 @@ enum SelfTest {
         defer { try? FileManager.default.removeItem(atPath: odd) }
         check(PathSuggest.rows(in: odd + "/", fragment: "我的").map(\.url.lastPathComponent) == ["我的 项目"],
               "path: a name with a space and non-ASCII letters is listed as it is")
+        // path rows use the panel's own list: a folder icon and its name
+        let pathPanel = SuggestDropdown()
+        let listed = PathSuggest.rows(in: home + "/", fragment: "")
+        pathPanel.show(listed)
+        check(pathPanel.rows.count == listed.count && !pathPanel.isHidden && pathPanel.selected == -1,
+              "path: shown rows are the folder's subfolders, none highlighted (\(pathPanel.rows.count) rows)")
+        pathPanel.show([])
+        check(pathPanel.isHidden && pathPanel.rows.isEmpty, "path: no rows closes the panel")
         // typing must reach the box: AppKit only ever calls the delegate's own name for it
         let typing = OmnibarView()
         typing.begin(.filter)

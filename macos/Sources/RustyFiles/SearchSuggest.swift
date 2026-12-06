@@ -172,6 +172,12 @@ final class SuggestDropdown: HoverView {
         selected = -1
     }
 
+    /// The rows to list, with nothing highlighted: a new list starts from its top.
+    func show(_ hits: [SearchSuggest.Hit]) {
+        selected = -1
+        rows = hits
+    }
+
     private func row(at point: NSPoint) -> Int? {
         let i = Int((point.y - 4) / Self.rowHeight)
         return rows.indices.contains(i) ? i : nil
