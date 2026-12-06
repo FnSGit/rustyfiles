@@ -307,7 +307,9 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         commandButton.isOn = m == .path
         if m == .path {
             field.placeholderString = nil
-            field.stringValue = currentPath
+            // a page (Home, Settings, a search) has no path of its own: the box starts at the home
+            // folder, so the path button never shows an empty field as if it were on
+            field.stringValue = currentPath.isEmpty ? FileManager.default.homeDirectoryForCurrentUser.path : currentPath
         } else {
             field.placeholderString = String(localized: "Filter by name · Enter searches subfolders")
             field.stringValue = ""

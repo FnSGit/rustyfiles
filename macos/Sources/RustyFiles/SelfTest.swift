@@ -275,6 +275,16 @@ enum SelfTest {
         gated.dropdown.selected = -1
         check(gated.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:))) && opened == nil && searched == "folder",
               "suggestions: Enter with nothing highlighted searches the subfolders (\(String(describing: searched)))")
+        // a page has no path to edit: ⌘L enters path mode with the home folder in it, not an empty box
+        let paged = OmnibarView()
+        paged.currentPath = ""
+        paged.begin(.path)
+        check(paged.mode == .path && paged.field.stringValue == FileManager.default.homeDirectoryForCurrentUser.path,
+              "suggestions: no path to edit falls back to the home folder (\(paged.field.stringValue))")
+        let foldered = OmnibarView()
+        foldered.currentPath = "/Users/x/projects"
+        foldered.begin(.path)
+        check(foldered.field.stringValue == "/Users/x/projects", "suggestions: a folder's path is edited as it is")
         gated.begin(.filter)
         gated.field.stringValue = "folder"
         gated.dropdown.rows = ranked

@@ -1356,6 +1356,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         navBar.omnibar.textChanged()
     }
 
+    /// Development aid (RF_DEMO_PATH): the address box in path mode, as ⌘L opens it.
+    func demoPath() {
+        navBar.omnibar.begin(.path)
+    }
+
     /// Development aid (RF_DEMO_MENU): opens the list's menu as a right-click would.
     func demoMenu(item: Bool) {
         if item { list.table.selectRowIndexes([0], byExtendingSelection: false) } else { list.table.deselectAll(nil) }
