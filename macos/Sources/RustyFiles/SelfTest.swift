@@ -297,6 +297,8 @@ enum SelfTest {
         let field = NSTextField()
         let textView = NSTextView()
         func key(_ selector: Selector) -> Bool { omni.control(field, textView: textView, doCommandBy: selector) }
+        // the box is in filter mode for these: a path-mode box submits rather than opens
+        omni.begin(.filter)
         // the approved design: Enter with nothing highlighted searches the subfolders, as before;
         // only a row picked with ↓/↑ (or the mouse) is opened
         var opened: URL?
@@ -340,6 +342,33 @@ enum SelfTest {
         quiet.field.stringValue = home + "/"
         quiet.listPaths()
         check(quiet.wantsSuggest(text: home + "/", localRows: 0) == nil, "path: the path box asks nothing of Spotlight")
+        // Tab completes into the next level; Enter submits what is typed whatever is highlighted
+        let completing = OmnibarView()
+        completing.pathBase = { URL(fileURLWithPath: home) }
+        completing.begin(.path)
+        completing.field.stringValue = home + "/"
+        completing.dropdown.show(completing.pathRows())
+        completing.dropdown.selected = 0
+        let first = completing.dropdown.rows[0].url.path
+        check(completing.acceptPath() && completing.field.stringValue == first + "/",
+              "path: Tab completes to the folder with a slash, ready for the next level (\(completing.field.stringValue))")
+        check(completing.pathRows().allSatisfy { $0.url.deletingLastPathComponent().path == first },
+              "path: after Tab the list is the next level down (\(completing.pathRows().count) rows)")
+        var submitted: String?
+        completing.onSubmitPath = { submitted = $0 }
+        completing.dropdown.selected = 0
+        completing.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        check(submitted == completing.field.stringValue, "path: Enter submits what is typed, not the highlighted row (\(String(describing: submitted)))")
+        // Tab with nothing highlighted leaves the text alone and keeps the box's focus
+        let bare = OmnibarView()
+        bare.begin(.path)
+        bare.field.stringValue = "/Us"
+        bare.dropdown.show(bare.pathRows())
+        bare.dropdown.selected = -1
+        check(!bare.acceptPath() && bare.field.stringValue == "/Us" && bare.mode == .path,
+              "path: Tab with no row highlighted leaves the text alone")
+        check(bare.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertTab(_:))),
+              "path: Tab in the path box never takes the focus away")
         gated.begin(.filter)
         gated.field.stringValue = "folder"
         gated.dropdown.rows = ranked

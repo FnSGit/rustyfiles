@@ -378,6 +378,16 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         let base = (pathBase?() ?? FileManager.default.homeDirectoryForCurrentUser).path
         return PathSuggest.rows(for: field.stringValue, base: base)
     }
+    /// Tab: the highlighted subfolder, with a slash so the next level can be typed. false: none
+    /// highlighted, and the text is left as it is.
+    func acceptPath() -> Bool {
+        guard mode == .path, dropdown.rows.indices.contains(dropdown.selected) else { return false }
+        field.stringValue = dropdown.rows[dropdown.selected].url.path + "/"
+        field.currentEditor()?.moveToEndOfDocument(nil)
+        listPaths()
+        return true
+    }
+
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
@@ -389,12 +399,17 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             guard !dropdown.rows.isEmpty else { return false }
             dropdown.selected = max(dropdown.selected - 1, 0)
             return true
+        case #selector(NSResponder.insertTab(_:)):
+            // path mode: Tab completes a row, and with none highlighted it does nothing rather than
+            // let the field editor move the focus out of the box
+            if mode == .path { _ = acceptPath(); return true }
+            return false
         // ⌃Enter arrives as insertLineBreak (AppKit's key bindings), not insertNewline: both run this
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertLineBreak(_:)),
              #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-            // a row picked with ↓/↑ or the mouse opens; with none picked Enter keeps its meaning and
-            // searches the subfolders (the approved design: habits do not change)
-            if dropdown.rows.indices.contains(dropdown.selected) {
+            // the filter box opens a row picked with ↓/↑ (or the mouse) and otherwise searches, as
+            // before; the path box submits what is typed whatever is highlighted
+            if mode == .filter, dropdown.rows.indices.contains(dropdown.selected) {
                 pick(dropdown.rows[dropdown.selected], reveal: revealKey())
                 return true
             }
