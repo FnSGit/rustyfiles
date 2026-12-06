@@ -221,6 +221,14 @@ enum SelfTest {
         check(SearchSuggest.nameScore("Report 2024.pdf", "2024") != nil && SearchSuggest.nameScore("Report 2024.pdf", "2025") == nil,
               "suggestions: a word must be in the name")
         check(SearchSuggest.rank([], query: "folder", history: [:], now: now).isEmpty, "suggestions: no hit, no row")
+        // typing must reach the box: AppKit only ever calls the delegate's own name for it
+        let typing = OmnibarView()
+        typing.begin(.filter)
+        var heard: String?
+        typing.onFilter = { heard = $0 }
+        typing.field.stringValue = "folder"
+        (typing as NSTextFieldDelegate).controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: typing.field))
+        check(heard == "folder", "suggestions: typing reaches the box (heard \(String(describing: heard)))")
         // the list's keys, through the pill's own field delegate: ↓/↑ stop at the ends, Esc closes
         // the list first and Enter opens the highlighted row
         let omni = OmnibarView()

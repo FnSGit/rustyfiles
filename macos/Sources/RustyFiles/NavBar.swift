@@ -330,6 +330,12 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         needsDisplay = true
     }
 
+    /// AppKit's own name for "the text changed": it calls this one, so typing arrives here. The
+    /// demo hook calls `textChanged()` without a field event.
+    func controlTextDidChange(_ note: Notification) {
+        textChanged()
+    }
+
     func textChanged() {
         if mode == .filter { onFilter?(field.stringValue) }
         scheduleSuggest()
