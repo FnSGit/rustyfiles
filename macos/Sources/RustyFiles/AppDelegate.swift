@@ -117,9 +117,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["RF_DEMO_PATH"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.controllers.first?.demoPath() }
         }
-        // RF_DEMO_PATH_TEXT=<text> (development): the path box with that text typed
+        // RF_DEMO_PATH_TEXT=<text> (development): the path box with that text typed;
+        // RF_DEMO_PATH_ROW=<n> highlights that row, as ↓ does
         if let text = ProcessInfo.processInfo.environment["RF_DEMO_PATH_TEXT"] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.controllers.first?.demoPath(text) }
+            let row = ProcessInfo.processInfo.environment["RF_DEMO_PATH_ROW"].flatMap(Int.init)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.controllers.first?.demoPath(text, highlight: row) }
         }
         if ProcessInfo.processInfo.environment["RF_DEMO_STATUS"] != nil {
             StatusCenter.demo()

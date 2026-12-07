@@ -138,17 +138,24 @@ enum PathSuggest {
             .map { SearchSuggest.Hit(url: dir.appendingPathComponent($0.1), isDir: true, lastUsed: nil) }
     }
 
+    /// Whether the box names a folder as it stands: Enter then submits it rather than completing a row.
+    static func namesFolder(_ text: String, base: String) -> Bool {
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty else { return false }
+        let path = typed.hasPrefix("/") || typed.hasPrefix("~") ? (typed as NSString).expandingTildeInPath : base + "/" + typed
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
+    }
+
     /// The rows for what is typed: when the text names a folder, that folder's own subfolders;
     /// otherwise the subfolders of the folder before the last "/" that the rest matches. A text
     /// without a leading "/" is taken from `base`, as `submitPath` takes it from the tab's folder;
     /// leading spaces are trimmed, as `submitPath` trims them.
     static func rows(for text: String, base: String, showsHidden: Bool = false) -> [SearchSuggest.Hit] {
         let typed = text.trimmingCharacters(in: .whitespaces)
-        let absolute = typed.hasPrefix("/") || typed.hasPrefix("~")
-        let named = absolute ? (typed as NSString).expandingTildeInPath : base + "/" + typed
-        var isDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: named, isDirectory: &isDir), isDir.boolValue {
-            return rows(in: named, fragment: "", showsHidden: showsHidden)
+        if namesFolder(typed, base: base) {
+            let path = typed.hasPrefix("/") || typed.hasPrefix("~") ? (typed as NSString).expandingTildeInPath : base + "/" + typed
+            return rows(in: path, fragment: "", showsHidden: showsHidden)
         }
         let parts = split(typed)
         let parent = parts.parent.isEmpty || parts.parent.hasPrefix("/") || parts.parent.hasPrefix("~")

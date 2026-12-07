@@ -359,7 +359,7 @@ enum SelfTest {
         quiet.field.stringValue = home + "/"
         quiet.listPaths()
         check(quiet.wantsSuggest(text: home + "/", localRows: 0) == nil, "path: the path box asks nothing of Spotlight")
-        // Tab completes into the next level; Enter submits what is typed whatever is highlighted
+        // Tab and Enter both walk into a row, so the typed word never has to be spelled out
         let completing = OmnibarView()
         completing.pathBase = { URL(fileURLWithPath: home) }
         completing.begin(.path)
@@ -371,21 +371,61 @@ enum SelfTest {
               "path: Tab completes to the folder with a slash, ready for the next level (\(completing.field.stringValue))")
         check(PathSuggest.rows(for: completing.field.stringValue, base: home).allSatisfy { $0.url.deletingLastPathComponent().path == first },
               "path: after Tab the list is the next level down")
+        // Enter on a highlighted row completes it instead of submitting the half-typed text
+        let entering = OmnibarView()
+        entering.pathBase = { URL(fileURLWithPath: twoLevel) }
+        entering.begin(.path)
+        entering.field.stringValue = twoLevel + "/su"
+        entering.dropdown.show(PathSuggest.rows(for: twoLevel + "/su", base: twoLevel))
+        entering.dropdown.selected = 0
+        var enteredPath: String?
+        entering.onSubmitPath = { enteredPath = $0 }
+        let picked2 = entering.dropdown.rows[0].url.path
+        check(entering.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:))),
+              "path: Enter on a row is taken by the box, not the window")
+        check(entering.field.stringValue == picked2 + "/" && enteredPath == nil && entering.mode == .path,
+              "path: Enter walks into the highlighted row and leaves the box open (\(entering.field.stringValue), \(String(describing: enteredPath)))")
+        // with no row highlighted, a half-typed name is completed rather than submitted
+        let halfTyped = OmnibarView()
+        halfTyped.pathBase = { URL(fileURLWithPath: twoLevel) }
+        halfTyped.begin(.path)
+        halfTyped.field.stringValue = twoLevel + "/su"
+        let onlyRow = PathSuggest.rows(for: twoLevel + "/su", base: twoLevel)
+        halfTyped.dropdown.show(onlyRow)
+        halfTyped.dropdown.selected = -1
+        var halfSubmitted: String?
+        halfTyped.onSubmitPath = { halfSubmitted = $0 }
+        halfTyped.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        check(halfTyped.field.stringValue == onlyRow[0].url.path + "/" && halfSubmitted == nil && halfTyped.mode == .path,
+              "path: Enter with no row completes a half-typed name (\(halfTyped.field.stringValue))")
+        // once the text names a folder, Enter submits it
         var submitted: String?
-        completing.onSubmitPath = { submitted = $0 }
-        completing.dropdown.selected = 0
-        completing.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:)))
-        check(submitted == first + "/", "path: Enter submits what is typed, not the highlighted row (\(String(describing: submitted)))")
-        // Tab with nothing highlighted leaves the text alone and keeps the box's focus
+        entering.onSubmitPath = { submitted = $0 }
+        entering.dropdown.selected = -1
+        entering.field.stringValue = picked2 + "/"
+        entering.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        check(submitted == picked2 + "/" && entering.mode == .breadcrumb,
+              "path: Enter on a folder's own path submits it (\(String(describing: submitted)))")
+        // Tab with nothing highlighted takes the first row, as an editor's list does
         let bare = OmnibarView()
+        bare.pathBase = { URL(fileURLWithPath: home) }
         bare.begin(.path)
-        bare.field.stringValue = "/Us"
-        bare.dropdown.show(PathSuggest.rows(for: "/Us", base: home))
+        bare.field.stringValue = home + "/"
+        bare.dropdown.show(PathSuggest.rows(for: home + "/", base: home))
         bare.dropdown.selected = -1
-        check(!bare.acceptPath() && bare.field.stringValue == "/Us" && bare.mode == .path,
-              "path: Tab with no row highlighted leaves the text alone")
-        check(bare.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertTab(_:))),
+        let bareFirst = bare.dropdown.rows[0].url.path
+        check(bare.acceptPath() && bare.field.stringValue == bareFirst + "/",
+              "path: Tab with no row highlighted completes the first one (\(bare.field.stringValue))")
+        // and with no row at all it leaves the text alone
+        let empty2 = OmnibarView()
+        empty2.begin(.path)
+        empty2.field.stringValue = "/Us"
+        empty2.dropdown.hide()
+        check(!empty2.acceptPath() && empty2.field.stringValue == "/Us" && empty2.mode == .path,
+              "path: Tab with no row at all leaves the text alone")
+        check(empty2.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertTab(_:))),
               "path: Tab in the path box never takes the focus away")
+
         gated.begin(.filter)
         gated.field.stringValue = "folder"
         gated.dropdown.rows = ranked

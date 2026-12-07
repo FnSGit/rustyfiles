@@ -250,7 +250,11 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
             guard let self else { return }
             self.setEverywhere(!self.searchEverywhere)
         }
-        dropdown.onPick = { [weak self] hit in self?.pick(hit, reveal: NSEvent.modifierFlags.contains(.control)) }
+        dropdown.onPick = { [weak self] hit in
+            guard let self else { return }
+            // a click in the path box walks into the folder, as Tab and Enter do; the search box opens
+            if self.mode == .path { _ = self.completePath(hit) } else { self.pick(hit, reveal: NSEvent.modifierFlags.contains(.control)) }
+        }
         breadcrumb.onEmptyClick = { [weak self] in self?.begin(.path) }
         [breadcrumb, field, divider, globe, commandButton, searchButton].forEach(addSubview)
     }
@@ -384,16 +388,24 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         }
     }
 
-    /// Tab: the highlighted subfolder, with a slash so the next level can be typed. false: none
-    /// highlighted, and the text is left as it is.
-    func acceptPath() -> Bool {
-        guard mode == .path, dropdown.rows.indices.contains(dropdown.selected) else { return false }
-        field.stringValue = dropdown.rows[dropdown.selected].url.path + "/"
+    /// Tab and Enter in the path box: one row walked into — its path and a slash in the box, the next
+    /// level listed — so the typed word never has to be spelled out. false: no row, nothing done.
+    @discardableResult
+    func completePath(_ hit: SearchSuggest.Hit) -> Bool {
+        guard mode == .path else { return false }
+        field.stringValue = hit.url.path + "/"
         field.currentEditor()?.moveToEndOfDocument(nil)
         // the next level is a disk read away: until it lands the rows above must not stay pickable
         dropdown.hide()
         listPaths(now: true)
         return true
+    }
+
+    /// Tab: the highlighted subfolder, or the first with none highlighted, as an editor's list does.
+    /// false: no row at all, and the text is left as it is.
+    func acceptPath() -> Bool {
+        guard mode == .path, !dropdown.rows.isEmpty else { return false }
+        return completePath(dropdown.rows[dropdown.rows.indices.contains(dropdown.selected) ? dropdown.selected : 0])
     }
 
 
@@ -415,13 +427,23 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         // ⌃Enter arrives as insertLineBreak (AppKit's key bindings), not insertNewline: both run this
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertLineBreak(_:)),
              #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-            // the filter box opens a row picked with ↓/↑ (or the mouse) and otherwise searches, as
-            // before; the path box submits what is typed whatever is highlighted
+            // the filter box opens a row picked with ↓/↑ (or the mouse); the path box walks into one,
+            // so the next level can be typed, and otherwise submits what is typed
             if mode == .filter, dropdown.rows.indices.contains(dropdown.selected) {
                 pick(dropdown.rows[dropdown.selected], reveal: revealKey())
                 return true
             }
             if mode == .path {
+                // as in an editor: a row highlighted is walked into; with none, Enter completes the
+                // first one when the text is not a folder yet, and submits once it is
+                if dropdown.rows.indices.contains(dropdown.selected) {
+                    completePath(dropdown.rows[dropdown.selected])
+                    return true
+                }
+                let base = (pathBase?() ?? FileManager.default.homeDirectoryForCurrentUser).path
+                if !PathSuggest.namesFolder(field.stringValue, base: base), let first = dropdown.rows.first, completePath(first) {
+                    return true
+                }
                 let text = field.stringValue
                 end()
                 onSubmitPath?(text)
