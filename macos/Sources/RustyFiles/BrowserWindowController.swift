@@ -273,17 +273,34 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: layout
 
+    /// The title bar, the navigation row and the bookmarks bar, stacked from the top of the
+    /// window. A separate value so a check can hold them to their places without a window.
+    struct TopRows: Equatable {
+        let titleBar, navBar, bookmarksBar: NSRect
+        let margin: CGFloat
+    }
+
+    static func topRows(width: CGFloat, height: CGFloat, bookmarks: Bool) -> TopRows {
+        let bar = bookmarks ? BookmarksBar.height : 0
+        return TopRows(
+            titleBar: NSRect(x: 0, y: 0, width: width, height: Metrics.titleBarHeight),
+            navBar: NSRect(x: 0, y: Metrics.titleBarHeight, width: width, height: Metrics.navRowHeight),
+            bookmarksBar: NSRect(x: 0, y: Metrics.titleBarHeight + Metrics.navRowHeight, width: width, height: bar),
+            margin: bar)
+    }
+
     private func layoutRoot() {
         let b = root.bounds
-        titleBar.frame = NSRect(x: 0, y: 0, width: b.width, height: Metrics.titleBarHeight)
-
+        let rows = Self.topRows(width: b.width, height: b.height, bookmarks: AppSettings.bookmarksBar)
+        titleBar.frame = rows.titleBar
+        navBar.frame = rows.navBar
         // the search box's suggestions: under the pill, over the cards
         let pill = navBar.omnibar
         pill.dropdown.frame = NSRect(x: navBar.frame.minX + pill.frame.minX, y: navBar.frame.minY + pill.frame.maxY + 4, width: pill.frame.width, height: pill.dropdown.height)
         // Settings › Appearance › Bookmarks bar: under the address bar, across the window
-        let bar = AppSettings.bookmarksBar ? BookmarksBar.height : 0
+        let bar = rows.margin
         bookmarksBar.isHidden = bar == 0
-        bookmarksBar.frame = NSRect(x: 0, y: Metrics.titleBarHeight + Metrics.navRowHeight, width: b.width, height: bar)
+        bookmarksBar.frame = rows.bookmarksBar
         let top = Metrics.titleBarHeight + Metrics.navRowHeight + bar
         let sw = sidebarShown ? sidebarWidth : 0
         sidebar.isHidden = !sidebarShown

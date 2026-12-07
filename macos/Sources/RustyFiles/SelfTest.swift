@@ -425,6 +425,16 @@ enum SelfTest {
               "path: Tab with no row at all leaves the text alone")
         check(empty2.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertTab(_:))),
               "path: Tab in the path box never takes the focus away")
+        // the window's top rows: the navigation row (address box, buttons) sits right under the
+        // title bar, and the cards start under both — losing one is what hid the address box
+        let rows = BrowserWindowController.topRows(width: 1200, height: 800, bookmarks: false)
+        check(rows.navBar == NSRect(x: 0, y: Metrics.titleBarHeight, width: 1200, height: Metrics.navRowHeight),
+              "layout: the navigation row is right under the title bar (\(rows.navBar))")
+        check(rows.titleBar.maxY == rows.navBar.minY, "layout: no gap between the title bar and the navigation row")
+        let withBar = BrowserWindowController.topRows(width: 1200, height: 800, bookmarks: true)
+        check(withBar.margin == BookmarksBar.height && withBar.bookmarksBar.minY == rows.navBar.maxY,
+              "layout: the bookmarks bar is right under the navigation row")
+        check(rows.navBar.height > 0 && rows.navBar.width == 1200, "layout: the navigation row spans the window")
         // a press outside the box and its list ends the editing; one inside either does not
         let windowed = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
         let surface = FlippedView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
