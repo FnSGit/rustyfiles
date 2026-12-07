@@ -276,7 +276,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func layoutRoot() {
         let b = root.bounds
         titleBar.frame = NSRect(x: 0, y: 0, width: b.width, height: Metrics.titleBarHeight)
-        navBar.frame = NSRect(x: 0, y: Metrics.titleBarHeight, width: b.width, height: Metrics.navRowHeight)
+
         // the search box's suggestions: under the pill, over the cards
         let pill = navBar.omnibar
         pill.dropdown.frame = NSRect(x: navBar.frame.minX + pill.frame.minX, y: navBar.frame.minY + pill.frame.maxY + 4, width: pill.frame.width, height: pill.dropdown.height)
@@ -332,6 +332,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     func windowDidBecomeKey(_ notification: Notification) { list.updateCommands() }
+
+    /// A press on anything but the address box and its list takes the path editing back, as Esc
+    /// would, and the click goes on wherever it landed. Only the path box: clearing the filter
+    /// would re-fill the list between the press and its dispatch, so the item clicked could move
+    /// under the cursor.
+    private var pressWatcher: Any?
+
+    deinit {
+        if let pressWatcher { NSEvent.removeMonitor(pressWatcher) }
+    }
+
+    private func watchPresses() {
+        pressWatcher = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            guard let self, event.window === self.window, self.navBar.omnibar.mode == .path else { return event }
+            // giving up the focus is what closes the box (controlTextDidEndEditing)
+            if self.navBar.omnibar.isOutsideBoxAndList(event.locationInWindow) { self.window?.makeFirstResponder(nil) }
+            return event
+        }
+    }
 
     /// Edit › Undo and Redo, ⌘Z and ⇧⌘Z, work on file operations (text being edited keeps its own).
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { FileUndo.shared.manager }
@@ -455,6 +474,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             guard let self else { return 0 }
             return self.list.folder.map { Int($0.count()) } ?? 0
         }
+        watchPresses()
 
         sidebar.onSelect = { [weak self] item in
             guard let self else { return }

@@ -259,6 +259,14 @@ final class OmnibarView: FlippedView, NSTextFieldDelegate {
         [breadcrumb, field, divider, globe, commandButton, searchButton].forEach(addSubview)
     }
 
+    /// Whether a press at `point` (window coordinates) is outside the box and its list, so editing
+    /// can end. The list is hidden with no rows, and a hidden view takes no press.
+    func isOutsideBoxAndList(_ point: NSPoint) -> Bool {
+        let inBox = bounds.contains(convert(point, from: nil))
+        let inList = !dropdown.isHidden && dropdown.bounds.contains(dropdown.convert(point, from: nil))
+        return !inBox && !inList
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 

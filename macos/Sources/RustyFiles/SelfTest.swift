@@ -425,6 +425,24 @@ enum SelfTest {
               "path: Tab with no row at all leaves the text alone")
         check(empty2.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertTab(_:))),
               "path: Tab in the path box never takes the focus away")
+        // a press outside the box and its list ends the editing; one inside either does not
+        let windowed = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
+        let surface = FlippedView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+        let box = OmnibarView(frame: NSRect(x: 100, y: 20, width: 400, height: 36))
+        windowed.contentView = surface
+        surface.addSubview(box)
+        surface.addSubview(box.dropdown)
+        box.dropdown.frame = NSRect(x: 100, y: 60, width: 400, height: 8 + CGFloat(ranked.count) * SuggestDropdown.rowHeight)
+        box.dropdown.show(ranked)
+        // points are taken in each view's own coordinates and converted, so the flipped layout
+        // needs no arithmetic here
+        check(!box.isOutsideBoxAndList(box.convert(NSPoint(x: 20, y: 18), to: nil)), "path: a press inside the box keeps the editing")
+        check(!box.isOutsideBoxAndList(box.dropdown.convert(NSPoint(x: 20, y: 20), to: nil)), "path: a press on a row keeps the editing")
+        check(box.isOutsideBoxAndList(surface.convert(NSPoint(x: 800, y: 550), to: nil)), "path: a press on the file list ends the editing")
+        check(box.isOutsideBoxAndList(box.dropdown.convert(NSPoint(x: 20, y: box.dropdown.height + 30), to: nil)),
+              "path: a press under the last row ends the editing")
+        box.dropdown.hide()
+        check(box.isOutsideBoxAndList(box.dropdown.convert(NSPoint(x: 20, y: 20), to: nil)), "path: with no rows, that place is outside again")
 
         gated.begin(.filter)
         gated.field.stringValue = "folder"
