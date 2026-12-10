@@ -24,14 +24,41 @@ final class UninstallSheet: NSObject {
     private let panel: NSPanel
     private var rows: [(url: URL, box: NSButton)] = []
 
+    // MARK: geometry
+
+    static let rowHeight: CGFloat = 26
+    /// From the panel's top to the note's bottom: the title (20) and the note (16) with margins.
+    static let headHeight: CGFloat = 92
+    /// From the panel's bottom up to the buttons' top: the button row and its margin.
+    static let bottomHeight: CGFloat = 56
+    static let maxPanelHeight: CGFloat = 560
+    /// The panel's bottom margin under the buttons.
+    static let buttonsMargin: CGFloat = 14
+
+    static func panelHeight(rows: Int) -> CGFloat {
+        min(headHeight + CGFloat(rows) * rowHeight + bottomHeight, maxPanelHeight)
+    }
+
+    /// The scrolling list's height: what is left between the note and the buttons. Rows beyond
+    /// that are reached by scrolling, so a long list can never be drawn over the buttons.
+    static func listHeight(rows: Int, panelHeight h: CGFloat) -> CGFloat {
+        min(CGFloat(rows) * rowHeight, h - headHeight - bottomHeight)
+    }
+
+    /// A row's y inside the list's document, counted down from its top (the document is flipped,
+    /// so the app — the first row — is what the sheet shows before anything is scrolled).
+    static func rowY(_ index: Int) -> CGFloat {
+        CGFloat(index) * rowHeight
+    }
+
+
+
     private init(app: URL, appBytes: Int64, leftovers: [AppUninstall.Leftover], done: @escaping ([URL]) -> Void) {
         self.app = app
         self.done = done
         let name = AppUninstall.appName(app)
         let all: [(URL, Int64)] = [(app, appBytes)] + leftovers.map { ($0.url, $0.bytes) }
-        let rowH: CGFloat = 26
-        let head: CGFloat = 92
-        let height = min(head + CGFloat(all.count) * rowH + 44, 560)
+        let height = Self.panelHeight(rows: all.count)
         let width: CGFloat = 560
         let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                         styleMask: [.titled], backing: .buffered, defer: false)
@@ -53,8 +80,21 @@ final class UninstallSheet: NSObject {
         line.frame = NSRect(x: 20, y: height - 56, width: width - 40, height: 16)
         root.addSubview(line)
 
-        var y = height - 76 - rowH
-        for (url, size) in all {
+        // the rows live in a scroll view: with many leftovers they would otherwise be drawn over
+        // the buttons, which made "Move to Trash" impossible to click
+        let bottom = Self.buttonsMargin + 28 + 8
+        let listH = Self.listHeight(rows: all.count, panelHeight: height)
+        let scroller = NSScrollView(frame: NSRect(x: 20, y: bottom, width: width - 40, height: listH))
+        scroller.hasVerticalScroller = CGFloat(all.count) * Self.rowHeight > listH + 0.5
+        scroller.autohidesScrollers = true
+        scroller.drawsBackground = false
+        // a flipped document so the first row — the app itself — is at the top, where it is seen
+        let column = FlippedView(frame: NSRect(x: 0, y: 0, width: width - 40, height: max(listH, CGFloat(all.count) * Self.rowHeight)))
+        scroller.documentView = column
+        root.addSubview(scroller)
+
+        for (i, pair) in all.enumerated() {
+            let (url, size) = pair
             let amount = formatSize(bytes: UInt64(max(0, size)))
             let text = url == app
                 ? "\(url.lastPathComponent)   \(amount)  —  \(String(localized: "the app itself"))"
@@ -62,24 +102,23 @@ final class UninstallSheet: NSObject {
             let box = NSButton(checkboxWithTitle: text, target: nil, action: nil)
             box.state = .on
             box.font = .systemFont(ofSize: 12)
-            box.frame = NSRect(x: 20, y: y, width: width - 40, height: 18)
+            box.frame = NSRect(x: 0, y: Self.rowY(i), width: width - 40, height: 18)
             box.toolTip = url.path
-            root.addSubview(box)
+            column.addSubview(box)
             rows.append((url: url, box: box))
-            y -= rowH
         }
 
         let cancel = NSButton(title: String(localized: "Cancel"), target: self, action: #selector(cancelPressed))
         cancel.keyEquivalent = "\u{1b}"
         cancel.bezelStyle = .rounded
-        cancel.frame = NSRect(x: width - 20 - 130 - 8 - 130, y: 14, width: 130, height: 28)
+        cancel.frame = NSRect(x: width - 20 - 130 - 8 - 130, y: Self.buttonsMargin, width: 130, height: 28)
         root.addSubview(cancel)
 
         let go = NSButton(title: String(localized: "Move to Trash"), target: self, action: #selector(confirmPressed))
         go.keyEquivalent = "\r"
         go.bezelStyle = .rounded
         go.hasDestructiveAction = true
-        go.frame = NSRect(x: width - 20 - 130, y: 14, width: 130, height: 28)
+        go.frame = NSRect(x: width - 20 - 130, y: Self.buttonsMargin, width: 130, height: 28)
         root.addSubview(go)
     }
 

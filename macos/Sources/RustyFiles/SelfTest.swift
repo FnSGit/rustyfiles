@@ -490,6 +490,23 @@ enum SelfTest {
         _ = try? undoOp.perform()
         check(toTrash.allSatisfy { fm.fileExists(atPath: $0.path) },
               "uninstall: undoing brings the app and every leftover back")
+        // a long list must not reach the buttons: the list stops above them and scrolls instead
+        for n in [2, 5, 10, 18, 30] {
+            let h = UninstallSheet.panelHeight(rows: n)
+            let listH = UninstallSheet.listHeight(rows: n, panelHeight: h)
+            let bottom = UninstallSheet.buttonsMargin + 28 + 8
+            // the list sits between the buttons' top and the note's bottom
+            check(bottom + listH <= h - UninstallSheet.headHeight,
+                  "uninstall: \(n) rows keep the list under the note (top \(Int(bottom + listH)), note at \(Int(h - UninstallSheet.headHeight)))")
+            check(listH <= h - UninstallSheet.headHeight - UninstallSheet.bottomHeight + 0.5,
+                  "uninstall: \(n) rows never draw over the buttons")
+            // the app is the first row and sits at the document's top, where the list starts
+            check(UninstallSheet.rowY(0) == 0, "uninstall: the app's row is at the list's top, seen before scrolling")
+            // every row must be reachable by scrolling: the document is tall enough for all of them
+            let doc = max(listH, CGFloat(n) * UninstallSheet.rowHeight)
+            check(UninstallSheet.rowY(n - 1) + UninstallSheet.rowHeight <= doc,
+                  "uninstall: \(n) rows all fit the scrolling document")
+        }
         try? fm.removeItem(at: uroot)
         // a press outside the box and its list ends the editing; one inside either does not
         let windowed = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
