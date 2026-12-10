@@ -481,6 +481,15 @@ enum SelfTest {
               "uninstall: an app that is not there leaves nothing")
         check(AppUninstall.bytes(of: ulib.appendingPathComponent("Caches/org.test.widget")) >= 4096,
               "uninstall: a folder's size counts the files inside it")
+        // the whole trip: what Uninstall… passes to FileOps.trash goes to the Trash and ⌘Z takes it back
+        let toTrash = [uapp] + AppUninstall.leftovers(of: uapp, home: uhome).map(\.url)
+        let gone = (try? FileOps.trash(toTrash)) ?? []
+        check(gone.count == 3 && toTrash.allSatisfy { !fm.fileExists(atPath: $0.path) },
+              "uninstall: the app and its leftovers all leave for the Trash (\(gone.count) of \(toTrash.count))")
+        let undoOp = FileOp.moves(gone)
+        _ = try? undoOp.perform()
+        check(toTrash.allSatisfy { fm.fileExists(atPath: $0.path) },
+              "uninstall: undoing brings the app and every leftover back")
         try? fm.removeItem(at: uroot)
         // a press outside the box and its list ends the editing; one inside either does not
         let windowed = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
