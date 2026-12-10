@@ -89,4 +89,33 @@ enum AppUninstall {
         }
         return out.sorted { $0.bytes != $1.bytes ? $0.bytes > $1.bytes : $0.url.path < $1.url.path }
     }
+
+    /// Moves what the sheet was left ticked to the Trash, and returns what undoes it. Unlike
+    /// `FileOps.trash`, one item failing does not lose the rest: an item that went away between
+    /// the scan and the click (a cache cleaner, the app itself quitting) is skipped, and the app
+    /// already moved stays undoable instead of throwing its record away.
+    static func trash(_ urls: [URL]) -> AppUninstall.Result {
+        let fm = FileManager.default
+        var moved: [(from: URL, to: URL)] = []
+        var failed: [String] = []
+        for u in urls {
+            guard fm.fileExists(atPath: u.path) else { continue }
+            var result: NSURL?
+            do {
+                try fm.trashItem(at: u, resultingItemURL: &result)
+                if let r = result as URL? { moved.append((from: r, to: u)) }
+            } catch {
+                failed.append(u.lastPathComponent + ": " + error.localizedDescription)
+            }
+        }
+        TrashBin.remember(moved)
+        return Result(moved: moved, failed: failed)
+    }
+
+    /// What `trash` did: the pairs for the undo, and the items it could not move.
+    struct Result: Sendable {
+        let moved: [(from: URL, to: URL)]
+        let failed: [String]
+        var isEmpty: Bool { moved.isEmpty }
+    }
 }

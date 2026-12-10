@@ -1288,20 +1288,28 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
                 guard let self else { return }
                 guard !found.isEmpty else {
                     // nothing found: plain Trash, as ⌘⌫ does
-                    self.run { try FileOps.trash([app]) } done: { [weak self] pairs in
-                        FileUndo.shared.record(.moves(pairs), title: String(localized: "Move to Trash"))
-                        self?.reloadSelecting([])
-                    }
+                    self.uninstallTrash([app])
                     return
                 }
                 UninstallSheet.show(app: app, appBytes: appBytes, leftovers: found, over: window) { [weak self] chosen in
                     guard !chosen.isEmpty else { return }
-                    self?.run { try FileOps.trash(chosen) } done: { [weak self] pairs in
-                        FileUndo.shared.record(.moves(pairs), title: String(localized: "Uninstall"))
-                        self?.reloadSelecting([])
-                    }
+                    self?.uninstallTrash(chosen)
                 }
             }
+        }
+    }
+
+    /// The sheet's Move to Trash: one move that survives an item disappearing meanwhile, so what
+    /// did move is always undoable.
+    private func uninstallTrash(_ urls: [URL]) {
+        run { AppUninstall.trash(urls) } done: { [weak self] result in
+            guard !result.moved.isEmpty else {
+                self?.onError?(result.failed.first ?? String(localized: "Nothing could be moved to the Trash."))
+                return
+            }
+            FileUndo.shared.record(.moves(result.moved), title: String(localized: "Uninstall"))
+            self?.reloadSelecting([])
+            if !result.failed.isEmpty { self?.onError?(result.failed.joined(separator: "\n")) }
         }
     }
 

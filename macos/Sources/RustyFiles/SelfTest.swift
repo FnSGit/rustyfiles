@@ -490,6 +490,18 @@ enum SelfTest {
         _ = try? undoOp.perform()
         check(toTrash.allSatisfy { fm.fileExists(atPath: $0.path) },
               "uninstall: undoing brings the app and every leftover back")
+        // a leftover that went away between the scan and the click (a cache cleaner, or the app
+        // itself) must not stop the rest: the app already moved must still be undoable
+        let vanished = ulib.appendingPathComponent("Caches/org.test.widget")   // the folder just came back
+        let stillThere = ulib.appendingPathComponent("Preferences/org.test.widget.plist")
+        let skipMissing = [uapp, vanished.appendingPathComponent("no-such-thing"), stillThere]
+        let goneSome = AppUninstall.trash(skipMissing).moved
+        check(goneSome.count == 2,
+              "uninstall: an item that is already gone is skipped, the rest still go (\(goneSome.count) of 2)")
+        check(!fm.fileExists(atPath: uapp.path) && !fm.fileExists(atPath: stillThere.path),
+              "uninstall: the app and the leftover that was there both moved")
+        _ = try? FileOp.moves(goneSome).perform()
+        check(fm.fileExists(atPath: uapp.path), "uninstall: what did move can still be undone")
         // a long list must not reach the buttons: the list stops above them and scrolls instead
         for n in [2, 5, 10, 18, 30] {
             let h = UninstallSheet.panelHeight(rows: n)
