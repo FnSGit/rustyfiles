@@ -51,6 +51,20 @@ final class UninstallSheet: NSObject {
         CGFloat(index) * rowHeight
     }
 
+    static let panelWidth: CGFloat = 620
+    /// Widths a row spends before its two columns: the panel's margins and the checkbox itself.
+    static let rowChrome: CGFloat = 40 + 22
+    /// The size's own column, wide enough for the longest size a leftover prints.
+    static let sizeColumn: CGFloat = 96
+    /// What is left for the path at this width.
+    static var pathRoom: CGFloat { panelWidth - rowChrome - sizeColumn }
+
+    /// Whether `size` fits its column whole. The column is what keeps the size readable: a path
+    /// too long for its room is shortened instead.
+    static func sizeFits(_ size: String) -> Bool {
+        let w = (size as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
+        return w + 8 <= sizeColumn
+    }
 
 
     private init(app: URL, appBytes: Int64, leftovers: [AppUninstall.Leftover], done: @escaping ([URL]) -> Void) {
@@ -59,7 +73,7 @@ final class UninstallSheet: NSObject {
         let name = AppUninstall.appName(app)
         let all: [(URL, Int64)] = [(app, appBytes)] + leftovers.map { ($0.url, $0.bytes) }
         let height = Self.panelHeight(rows: all.count)
-        let width: CGFloat = 560
+        let width = Self.panelWidth
         let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                         styleMask: [.titled], backing: .buffered, defer: false)
         p.title = String(localized: "Uninstall “\(name)”")
@@ -96,15 +110,24 @@ final class UninstallSheet: NSObject {
         for (i, pair) in all.enumerated() {
             let (url, size) = pair
             let amount = formatSize(bytes: UInt64(max(0, size)))
-            let text = url == app
-                ? "\(url.lastPathComponent)   \(amount)  —  \(String(localized: "the app itself"))"
-                : "\((url.path as NSString).abbreviatingWithTildeInPath)   \(amount)"
-            let box = NSButton(checkboxWithTitle: text, target: nil, action: nil)
+            let label = url == app
+                ? url.lastPathComponent + "  —  " + String(localized: "the app itself")
+                : (url.path as NSString).abbreviatingWithTildeInPath
+            // the size has a column of its own: a long path shortens, the size never does
+            let sizeW = Self.sizeColumn
+            let box = NSButton(checkboxWithTitle: label, target: nil, action: nil)
             box.state = .on
             box.font = .systemFont(ofSize: 12)
-            box.frame = NSRect(x: 0, y: Self.rowY(i), width: width - 40, height: 18)
+            box.lineBreakMode = .byTruncatingMiddle
+            box.frame = NSRect(x: 0, y: Self.rowY(i), width: width - 40 - sizeW, height: 18)
             box.toolTip = url.path
             column.addSubview(box)
+            let amountLabel = NSTextField(labelWithString: amount)
+            amountLabel.font = .systemFont(ofSize: 12)
+            amountLabel.textColor = .secondaryLabelColor
+            amountLabel.alignment = .right
+            amountLabel.frame = NSRect(x: width - 40 - sizeW, y: Self.rowY(i), width: sizeW, height: 18)
+            column.addSubview(amountLabel)
             rows.append((url: url, box: box))
         }
 

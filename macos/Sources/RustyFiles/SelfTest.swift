@@ -519,6 +519,17 @@ enum SelfTest {
             check(UninstallSheet.rowY(n - 1) + UninstallSheet.rowHeight <= doc,
                   "uninstall: \(n) rows all fit the scrolling document")
         }
+        // the size is what a person compares, so it keeps a column wide enough for every size a
+        // leftover can be; a long path is what gets shortened, never the size
+        for amount in ["0 bytes", "4.00 KB", "512 KB", "12.4 MB", "1.07 GB", "999.9 GB"] {
+            check(UninstallSheet.sizeFits(amount),
+                  "uninstall: the size column is wide enough for “\(amount)”")
+        }
+        check(!UninstallSheet.sizeFits(String(repeating: "9", count: 80)),
+              "uninstall: an absurd size is reported as not fitting (the check is real)")
+        let longest = "~/Library/Saved Application State/com.microsoft.OneDriveStandaloneSuite.savedState"
+        check(UninstallSheet.pathRoom > 120,
+              "uninstall: a long path still gets readable room (\(Int(UninstallSheet.pathRoom))pt for “\(longest)”'s row)")
         try? fm.removeItem(at: uroot)
         // a press outside the box and its list ends the editing; one inside either does not
         let windowed = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
