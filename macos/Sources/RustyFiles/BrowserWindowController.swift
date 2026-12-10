@@ -1398,6 +1398,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         navBar.omnibar.textChanged()
     }
 
+    /// Development aid (RF_DEMO_UNINSTALL): the uninstall list for `app`, as its menu item opens it.
+    func demoUninstall(_ app: URL) { list.uninstall(app) }
+
     /// Development aid (RF_DEMO_PATH / RF_DEMO_PATH_TEXT): the address box in path mode, with `text`
     /// typed when one is given.
     func demoPath(_ text: String? = nil, highlight: Int? = nil) {

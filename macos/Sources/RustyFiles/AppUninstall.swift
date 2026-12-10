@@ -38,19 +38,24 @@ enum AppUninstall {
     static func matches(_ name: String, id: String?, appName: String) -> Bool {
         let n = name.lowercased()
         if n.hasPrefix("com.apple.") { return false }
+        var keys: [String] = []
         if let id, !id.isEmpty {
             let i = id.lowercased()
-            if n == i { return true }
-            // org.test.widget.plist, com.tencent.QQMusicMac.binarycookies, id.savedState
-            if n.hasPrefix(i + ".") { return true }
-            // the container folders keep the id after their own prefix
-            if n.hasSuffix("." + i) { return true }
-            return false
+            keys.append(i)
+            // some apps name their folder the identifier's last part: Obsidian's
+            // md.obsidian keeps `Application Support/obsidian`
+            if let tail = i.split(separator: ".").last, tail.count >= 4 { keys.append(String(tail)) }
+        } else {
+            // the name is a guess; the identifier is not, so it is only used when the bundle has none
+            let a = appName.lowercased()
+            if a.count >= 4 { keys.append(a) }
         }
-        let a = appName.lowercased()
-        guard !a.isEmpty else { return false }
-        if n == a || n == a + ".plist" || n == a + ".savedState" { return true }
-        return n.hasSuffix("." + a)
+        for k in keys {
+            if n == k || n == k + ".plist" || n == k + ".savedState" { return true }
+            // org.test.widget.binarycookies, com.tencent.QQMusicMac.<id>
+            if n.hasPrefix(k + ".") || n.hasSuffix("." + k) { return true }
+        }
+        return false
     }
 
     /// Bytes on disk, summed through a folder; a plain file's own size.

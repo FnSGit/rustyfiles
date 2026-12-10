@@ -1278,6 +1278,33 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         }
     }
 
+    /// Uninstall…: the app and what it left in `~/Library`, listed first, then to the Trash together.
+    func uninstall(_ app: URL) {
+        let window = card.window
+        Task.detached(priority: .userInitiated) {
+            let appBytes = AppUninstall.bytes(of: app)
+            let found = AppUninstall.leftovers(of: app)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                guard !found.isEmpty else {
+                    // nothing found: plain Trash, as ⌘⌫ does
+                    self.run { try FileOps.trash([app]) } done: { [weak self] pairs in
+                        FileUndo.shared.record(.moves(pairs), title: String(localized: "Move to Trash"))
+                        self?.reloadSelecting([])
+                    }
+                    return
+                }
+                UninstallSheet.show(app: app, appBytes: appBytes, leftovers: found, over: window) { [weak self] chosen in
+                    guard !chosen.isEmpty else { return }
+                    self?.run { try FileOps.trash(chosen) } done: { [weak self] pairs in
+                        FileUndo.shared.record(.moves(pairs), title: String(localized: "Uninstall"))
+                        self?.reloadSelecting([])
+                    }
+                }
+            }
+        }
+    }
+
     /// Runs `work` off the main thread; errors are shown, the result goes to `done`.
     func run<T: Sendable>(_ work: @escaping @Sendable () throws -> T, done: @escaping (T) -> Void) {
         Task.detached(priority: .userInitiated) {
@@ -1804,6 +1831,10 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             b.add(String(localized: "Open in new window"), "app-window") { [weak self] in self?.onOpenInNewWindow?(u) }
         }
         if hasFiles { b.sub(String(localized: "Open with"), "layout-grid") { MenuActions.openWithMenu(urls, $0) } }
+        // an app left behind in ~/Library is what dragging it to the Trash does not remove
+        if archive == nil, items.count == 1, let u = urls.first, u.pathExtension.lowercased() == "app" {
+            b.add(String(localized: "Uninstall…"), "trash") { [weak self] in self?.uninstall(u) }
+        }
         b.add(String(localized: "Quick Look"), "eye", key: " ", mods: []) { [weak self] in self?.toggleQuickLook() }
         b.separator()
 

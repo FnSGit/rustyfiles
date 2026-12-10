@@ -467,8 +467,10 @@ enum SelfTest {
               "uninstall: a name that only starts like the identifier does not match")
         check(AppUninstall.matches("Widget 4.5", id: nil, appName: "Widget 4.5"),
               "uninstall: with no identifier the name matches")
+        check(AppUninstall.matches("obsidian", id: "md.obsidian", appName: "Obsidian"),
+              "uninstall: a folder named the identifier's last part matches (Obsidian keeps Application Support/obsidian)")
         check(AppUninstall.matches("metal", id: "org.test.widget", appName: "Metal") == false,
-              "uninstall: the name is not used while an identifier is there")
+              "uninstall: an unrelated name matches neither the identifier nor the app's")
         check(AppUninstall.matches("com.apple.Safari.plist", id: nil, appName: "Safari") == false,
               "uninstall: Apple's own files are never listed by name")
         check(!AppUninstall.searchDirs.contains("Group Containers"), "uninstall: Group Containers is never looked in")

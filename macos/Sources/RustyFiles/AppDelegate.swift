@@ -113,6 +113,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let text = ProcessInfo.processInfo.environment["RF_DEMO_SUGGEST"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.controllers.first?.demoSuggest(text) }
         }
+        // RF_DEMO_UNINSTALL=<path to an .app> (development): its uninstall list, open
+        if let p = ProcessInfo.processInfo.environment["RF_DEMO_UNINSTALL"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.controllers.first?.demoUninstall(URL(fileURLWithPath: p))
+            }
+        }
         // RF_DEMO_PATH (development): the address box in path mode, as ⌘L opens it
         if ProcessInfo.processInfo.environment["RF_DEMO_PATH"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.controllers.first?.demoPath() }
