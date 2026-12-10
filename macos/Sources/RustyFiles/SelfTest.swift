@@ -435,6 +435,51 @@ enum SelfTest {
         check(withBar.margin == BookmarksBar.height && withBar.bookmarksBar.minY == rows.navBar.maxY,
               "layout: the bookmarks bar is right under the navigation row")
         check(rows.navBar.height > 0 && rows.navBar.width == 1200, "layout: the navigation row spans the window")
+        // uninstalling an app: what it left behind in ~/Library
+        let uroot = fm.temporaryDirectory.appendingPathComponent("rf-uninstall-\(UUID().uuidString)")
+        let uhome = uroot.appendingPathComponent("home")
+        let ulib = uhome.appendingPathComponent("Library")
+        let uapp = uroot.appendingPathComponent("Widget 4.5.app")
+        try? fm.createDirectory(at: uapp.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: ulib.appendingPathComponent("Preferences"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: ulib.appendingPathComponent("Caches"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: ulib.appendingPathComponent("Group Containers"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: ulib.appendingPathComponent("Caches/org.test.widget"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: ulib.appendingPathComponent("Caches/com.tencent.QQMusicMac2"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: ulib.appendingPathComponent("Group Containers/shared.thing"), withIntermediateDirectories: true)
+        try? Data(repeating: 1, count: 4096).write(to: ulib.appendingPathComponent("Caches/org.test.widget/blob"))
+        try? Data(repeating: 1, count: 2048).write(to: ulib.appendingPathComponent("Caches/com.tencent.QQMusicMac2/blob"))
+        try? Data().write(to: ulib.appendingPathComponent("Preferences/org.test.widget.plist"))
+        let uplist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.test.widget</string></dict></plist>
+        """
+        try? uplist.write(to: uapp.appendingPathComponent("Contents/Info.plist"), atomically: true, encoding: .utf8)
+
+        check(AppUninstall.bundleID(of: uapp) == "org.test.widget", "uninstall: the identifier is read from Info.plist")
+        check(AppUninstall.appName(uapp) == "Widget 4.5", "uninstall: only the trailing .app is taken off the name, dots inside stay")
+        check(AppUninstall.matches("org.test.widget", id: "org.test.widget", appName: "Widget 4.5"),
+              "uninstall: a folder named exactly the identifier matches")
+        check(AppUninstall.matches("org.test.widget.plist", id: "org.test.widget", appName: "Widget 4.5"),
+              "uninstall: a file the identifier starts matches")
+        check(AppUninstall.matches("com.tencent.QQMusicMac2", id: "com.tencent.QQMusicMac", appName: "QQMusic") == false,
+              "uninstall: a name that only starts like the identifier does not match")
+        check(AppUninstall.matches("Widget 4.5", id: nil, appName: "Widget 4.5"),
+              "uninstall: with no identifier the name matches")
+        check(AppUninstall.matches("metal", id: "org.test.widget", appName: "Metal") == false,
+              "uninstall: the name is not used while an identifier is there")
+        check(AppUninstall.matches("com.apple.Safari.plist", id: nil, appName: "Safari") == false,
+              "uninstall: Apple's own files are never listed by name")
+        check(!AppUninstall.searchDirs.contains("Group Containers"), "uninstall: Group Containers is never looked in")
+        let ufound = AppUninstall.leftovers(of: uapp, home: uhome).map(\.url.lastPathComponent).sorted()
+        check(ufound == ["org.test.widget", "org.test.widget.plist"],
+              "uninstall: exactly what carries the identifier is found, and nothing shared (\(ufound))")
+        check(AppUninstall.leftovers(of: uroot.appendingPathComponent("Missing.app"), home: uhome).isEmpty,
+              "uninstall: an app that is not there leaves nothing")
+        check(AppUninstall.bytes(of: ulib.appendingPathComponent("Caches/org.test.widget")) >= 4096,
+              "uninstall: a folder's size counts the files inside it")
+        try? fm.removeItem(at: uroot)
         // a press outside the box and its list ends the editing; one inside either does not
         let windowed = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
         let surface = FlippedView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
