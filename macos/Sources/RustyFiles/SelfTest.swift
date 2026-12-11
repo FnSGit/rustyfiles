@@ -467,8 +467,14 @@ enum SelfTest {
               "uninstall: a name that only starts like the identifier does not match")
         check(AppUninstall.matches("Widget 4.5", id: nil, appName: "Widget 4.5"),
               "uninstall: with no identifier the name matches")
-        check(AppUninstall.matches("obsidian", id: "md.obsidian", appName: "Obsidian"),
-              "uninstall: a folder named the identifier's last part matches (Obsidian keeps Application Support/obsidian)")
+        // the identifier's last part is too generic to be a key of its own: `desktop` and `music`
+        // let one app's uninstall take another app's cache and cookies
+        check(AppUninstall.matches("com.quark.desktop", id: "ai.deepseek.dsh.desktop", appName: "DSH Desktop") == false,
+              "uninstall: a folder carrying another vendor's identifier is never taken by dsh.desktop")
+        check(AppUninstall.matches("Music", id: "com.soda.music", appName: "汽水音乐") == false,
+              "uninstall: a bare folder like Music is not taken by an identifier ending in .music")
+        check(AppUninstall.matches("obsidian", id: "md.obsidian", appName: "Obsidian") == false,
+              "uninstall: only the whole identifier counts, so Obsidian's bare folder is left to the user")
         check(AppUninstall.matches("metal", id: "org.test.widget", appName: "Metal") == false,
               "uninstall: an unrelated name matches neither the identifier nor the app's")
         check(AppUninstall.matches("com.apple.Safari.plist", id: nil, appName: "Safari") == false,

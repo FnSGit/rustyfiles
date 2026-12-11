@@ -33,29 +33,27 @@ enum AppUninstall {
         return n.lowercased().hasSuffix(".app") ? String(n.dropLast(4)) : n
     }
 
-    /// Whether a `~/Library` entry called `name` belongs to the app. The identifier as one whole
-    /// dot-separated piece at either end, never a prefix of a longer one.
+    /// Whether a `~/Library` entry called `name` belongs to the app: the whole identifier as one
+    /// dot-separated piece at either end, never a prefix of a longer one. The identifier's last
+    /// part is not a key: `desktop` and `music` are generic, and treating them as one would let
+    /// this app's uninstall take dsh.desktop's Quark cache and cookies, or a music app's `Music`.
+    /// An app that names its folder something else (Obsidian's `md.obsidian` → `obsidian`) is
+    /// found by neither rule, which is the visible cost; a wrong deletion is the silent one.
     static func matches(_ name: String, id: String?, appName: String) -> Bool {
         let n = name.lowercased()
         if n.hasPrefix("com.apple.") { return false }
-        var keys: [String] = []
+        let key: String?
         if let id, !id.isEmpty {
-            let i = id.lowercased()
-            keys.append(i)
-            // some apps name their folder the identifier's last part: Obsidian's
-            // md.obsidian keeps `Application Support/obsidian`
-            if let tail = i.split(separator: ".").last, tail.count >= 4 { keys.append(String(tail)) }
+            key = id.lowercased()
         } else {
-            // the name is a guess; the identifier is not, so it is only used when the bundle has none
+            // the name is a guess; the identifier is not, so it is used only when the bundle has none
             let a = appName.lowercased()
-            if a.count >= 4 { keys.append(a) }
+            key = a.count >= 4 ? a : nil
         }
-        for k in keys {
-            if n == k || n == k + ".plist" || n == k + ".savedState" { return true }
-            // org.test.widget.binarycookies, com.tencent.QQMusicMac.<id>
-            if n.hasPrefix(k + ".") || n.hasSuffix("." + k) { return true }
-        }
-        return false
+        guard let k = key else { return false }
+        if n == k || n == k + ".plist" || n == k + ".savedState" { return true }
+        // org.test.widget.binarycookies, com.tencent.QQMusicMac.<id>
+        return n.hasPrefix(k + ".") || n.hasSuffix("." + k)
     }
 
     /// Bytes on disk, summed through a folder; a plain file's own size.
